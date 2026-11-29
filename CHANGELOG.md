@@ -2,6 +2,23 @@
 
 All notable changes to CPUI are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The [versioning policy](https://cpui.io/guides/versioning/) defines breaking changes and how APIs are deprecated.
 
+## [Unreleased]
+
+### Added
+
+- `FontSystem::revision`, which changes whenever the fonts change, for caches of measurements.
+
+### Changed
+
+- Trees build and draw only the rows near their visible part, so a tree of 100,000 items takes about 3 ms a frame instead of 690 ms.
+- Open selects and comboboxes build only the options near view, and a select or combobox without a width measures its options only when they change, so a thousand options no longer cost several milliseconds a frame.
+- Multiline inputs keep their wrapped lines between frames and wrap again only the paragraphs an edit changes, so a text of 100,000 lines takes about 1 ms a frame instead of 65 ms, and about 1.5 ms per keystroke instead of 200 ms.
+- Frames that lay out more than about 500 lines of text, such as a long tree or an open select with many options, keep their shaped text between frames instead of shaping it again every frame.
+
+### Fixed
+
+- A multiline input no longer wraps its text one character per line in its first frame, which took time and kept memory for every character.
+
 ## [0.1.0] - 2026-11-28
 
 The first release.
@@ -95,4 +112,5 @@ The first release.
 
 - Guides in English and Chinese, published at [cpui.io](https://cpui.io), and a runnable example for every public item.
 
+[Unreleased]: https://github.com/DEEIX-AI/cpui/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/DEEIX-AI/cpui/releases/tag/v0.1.0

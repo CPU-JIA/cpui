@@ -30,6 +30,10 @@ use crate::theme::Theme;
 use crate::ui::Ui;
 use crate::ui::tree::TreeLine;
 use crate::window::Window;
+use crate::wrap::Wrapped;
+
+/// A multiline input's lines, what they were wrapped from, and the frame it was last seen.
+pub(crate) type KeptLines = (Wrapped, Vec<(usize, usize)>, u64);
 
 /// Maximum build passes per frame.
 const MAX_PASSES: u32 = 4;
@@ -183,6 +187,9 @@ pub struct Context {
     pub(crate) popups: IdMap<Id, u64>,
     /// Containers whose available width was queried this frame.
     pub(crate) measured: Vec<(Id, u32)>,
+    /// Containers that build only the rows near their visible part: id, node, and the range of
+    /// their height built. A pass whose visible part leaves that range is rebuilt.
+    pub(crate) culled: Vec<(Id, u32, f32, f32)>,
     /// Their content width after the last layout, and the frame last queried.
     pub(crate) widths: IdMap<Id, (f32, u64)>,
     /// Context menus: position and frame last seen.
@@ -249,6 +256,8 @@ pub struct Context {
     inertia: Inertia,
     /// Input selection, scroll offset and frame last used.
     pub(crate) carets: IdMap<Id, (Cursor, (f32, f32), u64)>,
+    /// Lines of multiline inputs, with the text they were wrapped from, and the frame last seen.
+    pub(crate) wraps: IdMap<Id, KeptLines>,
     /// Text being edited in number inputs.
     pub(crate) edits: IdMap<Id, (String, u64)>,
     /// Byte ranges of input lines in `strings`, see `Content::Input`.
@@ -371,6 +380,7 @@ impl Context {
             wake: None,
             popups: IdMap::default(),
             measured: Vec::new(),
+            culled: Vec::new(),
             widths: IdMap::default(),
             dialogs: IdMap::default(),
             dialog_focus: IdMap::default(),
@@ -414,6 +424,7 @@ impl Context {
             scroll: IdMap::default(),
             inertia: Inertia::default(),
             carets: IdMap::default(),
+            wraps: IdMap::default(),
             edits: IdMap::default(),
             input_lines: Vec::new(),
             scratch_lines: Vec::new(),
@@ -696,6 +707,7 @@ impl Context {
         self.editables.clear();
         self.menu_items.clear();
         self.measured.clear();
+        self.culled.clear();
         self.closers.clear();
         std::mem::swap(&mut self.tree_lines, &mut self.last_tree_lines);
         self.tree_lines.clear();
@@ -761,6 +773,7 @@ impl Context {
         let frame = self.frames;
         self.anims.retain(|_, &mut (_, seen)| seen == frame);
         self.carets.retain(|_, &mut (_, _, seen)| seen == frame);
+        self.wraps.retain(|_, &mut (_, _, seen)| seen == frame);
         self.edits.retain(|_, &mut (_, seen)| seen == frame);
         self.popups.retain(|_, seen| *seen == frame);
         self.menus.retain(|_, &mut (_, seen)| seen == frame);
@@ -795,6 +808,13 @@ impl Context {
             {
                 self.relayout = true;
             }
+        }
+        for &(id, node, top, bottom) in &self.culled {
+            let full = self.tree.nodes[node as usize].rect;
+            let visible = self.clips[node as usize].intersect(full);
+            self.rects.insert(id, (visible, full));
+            let (from, to) = (visible.y - full.y, visible.bottom() - full.y);
+            self.relayout |= visible.h > 0.0 && (from < top - 0.5 || to > bottom + 0.5);
         }
         let layer_of = |id: Id| (self.hits.iter()).find(|h| h.0 == id).map(|h| h.2);
         self.escape_target = (self.closers.iter().copied())
@@ -936,6 +956,11 @@ impl Context {
     /// Full rect after the previous layout.
     pub(crate) fn full_rect_of(&self, id: Id) -> Option<Rect> {
         self.rects.get(&id).map(|&(_, full)| full)
+    }
+
+    /// The previous pass's visible and full rects of `id`.
+    pub(crate) fn rects_of(&self, id: Id) -> Option<(Rect, Rect)> {
+        self.rects.get(&id).copied()
     }
 
     /// Records a key and warns once about duplicates in debug builds.

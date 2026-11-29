@@ -398,11 +398,17 @@ impl Widget for TextInput<'_> {
         let ctx = &mut *ui.ctx;
         let kept = ctx.carets.get(&id).map(|&(cursor, scroll, _)| (cursor, scroll));
         let mut scroll = kept.map_or((0.0, 0.0), |(_, scroll)| scroll);
+        let (wrapped, lines) = match multiline {
+            true => ctx.wraps.remove(&id).map(|(w, l, _)| (w, l)).unwrap_or_default(),
+            false => (Default::default(), std::mem::take(&mut ctx.scratch_lines)),
+        };
         let mut editor = Editor {
+            id,
             value,
             // Placed below, once the text is this frame's.
             cursor: Cursor::at(0),
-            lines: std::mem::take(&mut ctx.scratch_lines),
+            lines,
+            wrapped,
             layout: Layout {
                 renderer: ui.renderer,
                 size,
@@ -412,7 +418,13 @@ impl Widget for TextInput<'_> {
                 },
                 password: password && !revealed,
             },
-            wrap: multiline.then_some(view.0.max(1.0)),
+            // Before the width is known, only paragraphs break: a pixel would put every
+            // character on a line of its own.
+            wrap: multiline.then_some(if last.w > 0.0 {
+                view.0.max(1.0)
+            } else {
+                f32::INFINITY
+            }),
             multiline,
             read_only,
             max_length,
