@@ -8,13 +8,18 @@ use cpui::{App, Key, Rect, Style, Ui};
 struct Page {
     value: String,
     input: Rect,
+    wrapped: bool,
 }
 
 impl App for Page {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         ui.container(Style::column().p(20).gap(10).w(360)).children(|ui| {
             ui.text("שלום עולם").w_fill().selectable();
-            self.input = ui.text_input(&mut self.value).response().rect();
+            self.input = ui
+                .text_input(&mut self.value)
+                .when(self.wrapped, |input| input.multiline(4).w(120))
+                .response()
+                .rect();
         });
     }
 }
@@ -23,11 +28,20 @@ fn page(value: &str) -> Driver<Page> {
     let app = Page {
         value: value.into(),
         input: Rect::new(0.0, 0.0, 0.0, 0.0),
+        wrapped: false,
     };
     Driver::with_size(app, 400.0, 200.0)
 }
 
 impl Driver<Page> {
+    fn focus_input(&mut self) {
+        self.click_node(&self.first(if self.app.wrapped {
+            cpui::accesskit::Role::MultilineTextInput
+        } else {
+            cpui::accesskit::Role::TextInput
+        }));
+    }
+
     /// Copies the selection and returns the clipboard text.
     fn copied(&mut self) -> Option<String> {
         self.ctx.input.keys.push(Key::Copy);
@@ -61,6 +75,106 @@ fn clicking_left_of_hebrew_in_an_input_puts_the_caret_at_its_end() {
     d.click_at((input.x + 13.0, input.y + input.h / 2.0));
     d.type_text("א");
     assert_eq!(d.app.value, "שלוםא");
+}
+
+#[test]
+fn horizontal_arrows_follow_the_visual_order_of_hebrew_graphemes() {
+    let mut d = page("ש\u{05b8}לום");
+    let input = d.app.input;
+    d.click_at((input.x + input.w - 12.0, input.y + input.h / 2.0));
+    d.key(Key::Left);
+    d.type_text("א");
+    assert_eq!(d.app.value, "ש\u{05b8}אלום");
+    d.key(Key::Right);
+    d.type_text("ב");
+    assert_eq!(d.app.value, "ש\u{05b8}באלום");
+}
+
+#[test]
+fn horizontal_arrows_skip_duplicate_visual_positions_in_mixed_text() {
+    let mut d = page("abc אבג def");
+    d.focus_input();
+    d.key(Key::Home);
+    let mut previous = d.frame().ime_area.unwrap().x;
+    for _ in 0..8 {
+        d.ctx.input.keys.push(Key::Right);
+        let x = d.frame().ime_area.unwrap().x;
+        assert!(
+            x > previous,
+            "the caret stayed at {previous} or went backwards to {x}"
+        );
+        previous = x;
+    }
+}
+
+#[test]
+fn right_can_cross_a_soft_wrap_in_right_to_left_text() {
+    let text = "א".repeat(44);
+    let mut d = page(&text);
+    d.app.wrapped = true;
+    d.frame();
+    d.focus_input();
+    d.key(Key::SelectAll);
+    d.key(Key::Left);
+    d.type_text("!");
+    assert_eq!(
+        d.app.value,
+        format!("{text}!"),
+        "Left collapses to the RTL end across lines"
+    );
+
+    for _ in 0..50 {
+        d.key(Key::Right);
+    }
+    d.type_text("^");
+    assert_eq!(d.app.value, format!("^{text}!"));
+}
+
+#[test]
+fn left_can_cross_a_soft_wrap_in_a_mixed_paragraph() {
+    let text = format!("a {}", "א".repeat(44));
+    let mut d = page(&text);
+    d.app.wrapped = true;
+    d.frame();
+    d.focus_input();
+    d.key(Key::SelectAll);
+    d.key(Key::Right);
+    d.type_text("!");
+    assert_eq!(d.app.value, format!("{text}!"));
+
+    for _ in 0..60 {
+        d.key(Key::Left);
+    }
+    d.type_text("^");
+    assert_eq!(d.app.value, format!("^{text}!"));
+}
+
+#[test]
+fn shift_and_selection_collapse_follow_the_visual_direction() {
+    let mut d = page("ש\u{05b8}לום");
+    d.focus_input();
+    d.key(Key::Home);
+    d.ctx.input.shift = true;
+    d.key(Key::Left);
+    d.ctx.input.shift = false;
+    assert_eq!(d.copied().as_deref(), Some("ש\u{05b8}"));
+
+    d.key(Key::Left);
+    d.type_text("!");
+    assert_eq!(d.app.value, "ש\u{05b8}!לום");
+}
+
+#[test]
+fn word_arrows_move_in_the_same_visual_direction_as_character_arrows() {
+    let mut d = page("שלום עולם");
+    d.focus_input();
+    d.key(Key::Home);
+    d.key(Key::WordLeft);
+    d.type_text("!");
+    assert_eq!(d.app.value, "שלום! עולם");
+    d.key(Key::WordRight);
+    d.type_text("^");
+    assert_eq!(d.app.value, "^שלום! עולם");
 }
 
 #[test]

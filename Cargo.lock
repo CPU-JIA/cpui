@@ -563,6 +563,7 @@ dependencies = [
  "png",
  "sys-locale",
  "unic-langid",
+ "unicode-bidi",
  "unicode-segmentation",
  "wasm-bindgen",
  "web-sys",
