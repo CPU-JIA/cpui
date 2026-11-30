@@ -9,7 +9,10 @@ use crate::input::Key;
 use crate::style::{Sizing, Style};
 
 mod sealed {
-    pub trait Sealed {}
+    pub trait Sealed: Sized {
+        fn interpolate(lo: Self, hi: Self, at: f64, step: Option<Self>) -> Self;
+        fn fraction(self, lo: Self, hi: Self) -> f64;
+    }
 }
 
 /// A number [`Ui::number_input`] and [`Ui::slider`] can edit: any integer, `f32` or `f64`.
@@ -54,7 +57,19 @@ pub trait Num: Copy + PartialOrd + sealed::Sealed {
 
 macro_rules! integers {
     ($($t:ty),*) => {$(
-        impl sealed::Sealed for $t {}
+        impl sealed::Sealed for $t {
+            fn interpolate(lo: Self, hi: Self, at: f64, step: Option<Self>) -> Self {
+                // Only relative distances go through f64; adjacent large integers stay distinct.
+                let span = hi as i128 - lo as i128;
+                let step = step.map_or(1, |step| step as i128);
+                let offset = (at * span as f64 / step as f64).round() as i128 * step;
+                (lo as i128 + offset.clamp(0, span)) as Self
+            }
+            fn fraction(self, lo: Self, hi: Self) -> f64 {
+                let span = hi as i128 - lo as i128;
+                (self as i128 - lo as i128) as f64 / span as f64
+            }
+        }
         impl Num for $t {
             const INTEGER: bool = true;
             fn to_f64(self) -> f64 {
@@ -98,7 +113,20 @@ integers!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
 
 macro_rules! floats {
     ($($t:ty),*) => {$(
-        impl sealed::Sealed for $t {}
+        impl sealed::Sealed for $t {
+            fn interpolate(lo: Self, hi: Self, at: f64, step: Option<Self>) -> Self {
+                let (start, end) = (lo.to_f64(), hi.to_f64());
+                let offset = at * (end - start);
+                let offset = step.map_or(offset, |step| {
+                    let step = step.to_f64();
+                    (offset / step).round() * step
+                });
+                Self::from_f64(start + offset).clamp_to(lo, hi)
+            }
+            fn fraction(self, lo: Self, hi: Self) -> f64 {
+                (self.to_f64() - lo.to_f64()) / (hi.to_f64() - lo.to_f64())
+            }
+        }
         impl Num for $t {
             const INTEGER: bool = false;
             fn to_f64(self) -> f64 {
