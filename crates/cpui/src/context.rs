@@ -343,6 +343,8 @@ pub struct Context {
     actions_off: Vec<ActionKey>,
     pub(crate) actions_set: Vec<(ActionKey, bool)>,
     pub(crate) modal_before: bool,
+    /// A widget's focus request waiting for the modal layer to allow it.
+    pub(crate) deferred_focus: Option<Id>,
     /// A dismissing dialog restored focus before the next pass removes its scrim.
     pub(crate) modal_focus_restored: bool,
     last_time: Option<Instant>,
@@ -481,6 +483,7 @@ impl Context {
             actions_off: Vec::new(),
             actions_set: Vec::new(),
             modal_before: false,
+            deferred_focus: None,
             modal_focus_restored: false,
             last_time: None,
             epoch: Instant::now(),
@@ -881,6 +884,7 @@ impl Context {
         });
 
         self.contain_modal_focus();
+        self.apply_deferred_focus();
         if self.input.keys.contains(&Key::Tab) {
             self.move_focus();
         }

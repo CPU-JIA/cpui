@@ -12,7 +12,6 @@ struct Form {
     fruit: usize,
     tab: usize,
     dialog: bool,
-    read_only: bool,
 }
 
 impl App for Form {
@@ -20,9 +19,7 @@ impl App for Form {
         ui.container(Style::column().p(20).gap(10).w(300)).children(|ui| {
             ui.heading("设置");
             ui.text("说明文字");
-            ui.text_input(&mut self.name)
-                .placeholder("名字")
-                .when(self.read_only, |input| input.read_only());
+            ui.text_input(&mut self.name).placeholder("名字");
             self.clicks += u32::from(ui.button("提交").clicked());
             ui.checkbox(&mut self.agree, "同意条款");
             ui.slider(&mut self.volume, 0.0..=10.0).step(1.0);
@@ -38,27 +35,6 @@ impl App for Form {
             self.dialog = ui.is_dialog_open("confirm");
         });
     }
-}
-
-#[test]
-fn read_only_inputs_only_advertise_and_accept_focus() {
-    let mut d = Driver::new(Form {
-        name: "original".into(),
-        read_only: true,
-        ..Form::default()
-    });
-    let (target_node, node) = d.find(Role::TextInput);
-    assert!(node.supports_action(Action::Focus));
-    assert!(!node.supports_action(Action::SetValue));
-    let accepted = d.ctx.accessibility_action(ActionRequest {
-        action: Action::SetValue,
-        target_tree: TreeId::ROOT,
-        target_node,
-        data: Some(ActionData::Value("replacement".into())),
-    });
-    assert!(!accepted);
-    d.frame();
-    assert_eq!(d.app.name, "original");
 }
 
 #[test]

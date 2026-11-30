@@ -428,6 +428,7 @@ impl<'a> Ui<'a> {
     /// Focuses the widget of `response` (this or the previous frame) and scrolls it into view.
     ///
     /// Takes effect this frame. Widgets that cannot take focus, such as disabled ones, ignore it.
+    /// A request outside an open modal waits until the widget is reachable.
     ///
     /// # Examples
     ///
@@ -442,9 +443,7 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn focus(&mut self, response: &Response) {
-        if self.keyboard_in_scope() {
-            self.ctx.request_focus(response.id);
-        }
+        self.ctx.request_widget_focus(response.id);
     }
 
     /// A modal's scrim keeps the keyboard in the dialog as well as the pointer.

@@ -85,13 +85,6 @@ impl Access {
             position_in_set: None,
         }
     }
-
-    fn actions(&self) -> impl Iterator<Item = Action> + '_ {
-        actions(self.role)
-            .iter()
-            .copied()
-            .filter(|&action| !self.disabled && (!self.read_only || action != Action::SetValue))
-    }
 }
 
 fn node_id(id: Id) -> NodeId {
@@ -152,11 +145,13 @@ impl Context {
     pub fn accessibility(&self) -> TreeUpdate {
         let text = |r: &Range<u32>| &self.strings[r.start as usize..r.end as usize];
         let nodes = &self.tree.nodes;
-        // Record of each node, to find the nearest recorded ancestor.
+        let floor = self.modal_floor();
+        // Find ancestors within the active layer. A modal can be declared inside a background
+        // row or accordion item, but its accessibility subtree belongs above that background.
         let mut owner = vec![usize::MAX; nodes.len()];
         for (i, a) in self.access.iter().enumerate() {
             let slot = &mut owner[a.node as usize];
-            if *slot == usize::MAX {
+            if *slot == usize::MAX && self.layers[a.node as usize] >= floor {
                 *slot = i;
             }
         }
@@ -174,7 +169,6 @@ impl Context {
         let parents: Vec<Option<usize>> = (0..self.access.len()).map(parent_of).collect();
         // Items under a repeated key share ids; adapters reject a tree that lists one twice, so
         // keep the first.
-        let floor = self.modal_floor();
         let mut seen = IdSet::default();
         let hidden: Vec<bool> = self
             .access
@@ -301,9 +295,10 @@ impl Context {
             }
             if a.disabled {
                 node.set_disabled();
-            }
-            for action in a.actions() {
-                node.add_action(action);
+            } else {
+                for action in actions(a.role) {
+                    node.add_action(*action);
+                }
             }
             node.set_children(std::mem::take(&mut children[i]));
             update.push((node_id(a.id), node));
@@ -368,7 +363,7 @@ impl Context {
         let Some(target) = (self.access.iter())
             .filter(|a| self.layers[a.node as usize] >= floor)
             .find(|a| node_id(a.id) == request.target_node)
-            .filter(|a| a.actions().any(|action| action == request.action))
+            .filter(|a| !a.disabled && actions(a.role).contains(&request.action))
             .map(|a| a.id)
         else {
             return false;

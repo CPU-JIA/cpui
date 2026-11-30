@@ -30,6 +30,36 @@ impl Context {
         self.settle = true;
     }
 
+    /// Waits for layout to establish which widgets are inside an open or just closing modal.
+    pub(crate) fn request_widget_focus(&mut self, id: Id) {
+        if self.modal_before || self.modal.is_some() {
+            self.deferred_focus = Some(id);
+        } else {
+            self.deferred_focus = None;
+            self.request_focus(id);
+        }
+    }
+
+    pub(super) fn apply_deferred_focus(&mut self) {
+        let Some(id) = self.deferred_focus else {
+            return;
+        };
+        let node = self
+            .focusables
+            .iter()
+            .chain(&self.menu_items)
+            .find(|&&(target, _)| target == id)
+            .map(|&(_, node)| node);
+        let Some(node) = node else {
+            self.deferred_focus = None;
+            return;
+        };
+        if self.layers[node as usize] >= self.modal_floor() {
+            self.deferred_focus = None;
+            self.request_focus(id);
+        }
+    }
+
     /// Returns whether Escape should close this popup: it is the topmost closable one, or none was
     /// laid out last pass. Also registers it as closable and claims Escape.
     pub(crate) fn escape_closes(&mut self, closer: Id) -> bool {
