@@ -56,6 +56,26 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji
       - run: cargo clippy --workspace --all-targets --all-features
       - run: cargo test --workspace --all-features
+      - name: The Windows window becomes visible on startup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo build --locked -p cpui --example hello
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "target" }
+          $hello = Start-Process -FilePath (Join-Path $target "debug/examples/hello.exe") -PassThru -NoNewWindow
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(15)
+            do {
+              $hello.Refresh()
+              if ($hello.HasExited) { throw "Hello exited before opening a window ($($hello.ExitCode))." }
+              if ($hello.MainWindowTitle -eq "Hello CPUI") { exit 0 }
+              Start-Sleep -Milliseconds 100
+            } while ([DateTime]::UtcNow -lt $deadline)
+            throw "Hello ran for 15 seconds without showing its window."
+          } finally {
+            if (!$hello.HasExited) { Stop-Process -Id $hello.Id }
+          }
 
   # Targets that are checked, not run: iOS, Android and the browser.
   targets:
