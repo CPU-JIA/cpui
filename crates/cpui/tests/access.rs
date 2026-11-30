@@ -12,6 +12,7 @@ struct Form {
     fruit: usize,
     tab: usize,
     dialog: bool,
+    read_only: bool,
 }
 
 impl App for Form {
@@ -19,7 +20,9 @@ impl App for Form {
         ui.container(Style::column().p(20).gap(10).w(300)).children(|ui| {
             ui.heading("设置");
             ui.text("说明文字");
-            ui.text_input(&mut self.name).placeholder("名字");
+            ui.text_input(&mut self.name)
+                .placeholder("名字")
+                .when(self.read_only, |input| input.read_only());
             self.clicks += u32::from(ui.button("提交").clicked());
             ui.checkbox(&mut self.agree, "同意条款");
             ui.slider(&mut self.volume, 0.0..=10.0).step(1.0);
@@ -35,6 +38,58 @@ impl App for Form {
             self.dialog = ui.is_dialog_open("confirm");
         });
     }
+}
+
+#[test]
+fn read_only_inputs_only_advertise_and_accept_focus() {
+    let mut d = Driver::new(Form {
+        name: "original".into(),
+        read_only: true,
+        ..Form::default()
+    });
+    let (target_node, node) = d.find(Role::TextInput);
+    assert!(node.supports_action(Action::Focus));
+    assert!(!node.supports_action(Action::SetValue));
+    let accepted = d.ctx.accessibility_action(ActionRequest {
+        action: Action::SetValue,
+        target_tree: TreeId::ROOT,
+        target_node,
+        data: Some(ActionData::Value("replacement".into())),
+    });
+    assert!(!accepted);
+    d.frame();
+    assert_eq!(d.app.name, "original");
+}
+
+#[test]
+fn a_modal_blocks_background_typing_and_accessibility_and_restores_focus() {
+    let mut d = Driver::new(Form {
+        name: "original".into(),
+        ..Form::default()
+    });
+    d.act(Role::TextInput, Action::Focus, None);
+    let (field, _) = d.find(Role::TextInput);
+    let (target_node, _) = d.find(Role::Button);
+    d.app.dialog = true;
+    d.frame();
+    assert!(d.nodes().iter().all(|(id, _)| *id != field && *id != target_node));
+    assert!(!d.ctx.accessibility_action(ActionRequest {
+        action: Action::Click,
+        target_tree: TreeId::ROOT,
+        target_node,
+        data: None,
+    }));
+    d.ctx.input.text.push_str("background");
+    d.frame();
+    assert_eq!(d.app.name, "original");
+    assert_eq!(d.app.clicks, 0);
+
+    // Stop sending the open request, then dismiss the dialog as a user would.
+    d.app.dialog = false;
+    d.ctx.input.keys.push(Key::Escape);
+    d.frame();
+    d.frame();
+    assert_eq!(d.ctx.accessibility().focus, field);
 }
 
 struct Driver {
@@ -280,6 +335,7 @@ fn trees_are_valid_for_the_platform_adapters() {
     let tree = accesskit_consumer::Tree::new(d.ctx.accessibility(), true);
     assert!(tree.state().root().children().count() > 0);
     d.app.dialog = false;
+    d.ctx.input.keys.push(Key::Escape);
     d.frame();
     d.act(Role::ComboBox, Action::Click, None);
     assert_eq!(d.find(Role::ComboBox).1.is_expanded(), Some(true));

@@ -877,6 +877,7 @@ impl Context {
             kept
         });
 
+        self.contain_modal_focus();
         if self.input.keys.contains(&Key::Tab) {
             self.move_focus();
         }

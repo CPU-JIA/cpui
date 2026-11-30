@@ -352,7 +352,7 @@ impl Widget for TextInput<'_> {
         let rows = if password { None } else { rows };
         let id = ui.next_id(Kind::Input);
         let disabled = ui.disabled;
-        if autofocus && !disabled && ui.ctx.full_rect_of(id).is_none() {
+        if autofocus && !disabled && ui.keyboard_in_scope() && ui.ctx.full_rect_of(id).is_none() {
             (ui.ctx.focus, ui.ctx.reveal_focus) = (Some(id), true);
         }
         let mut response = ui.respond(id);

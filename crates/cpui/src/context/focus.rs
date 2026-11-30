@@ -38,9 +38,30 @@ impl Context {
         self.input.keys.contains(&Key::Escape) && self.escape_target.is_none_or(|t| t == closer)
     }
 
+    pub(crate) fn modal_floor(&self) -> u16 {
+        self.modal.map_or(0, |node| self.layers[node as usize])
+    }
+
+    /// Drops keyboard focus below the top modal, after its opening has saved the prior focus.
+    pub(super) fn contain_modal_focus(&mut self) {
+        let Some(focus) = self.focus.filter(|_| self.modal.is_some()) else {
+            return;
+        };
+        let floor = self.modal_floor();
+        let inside = self
+            .focusables
+            .iter()
+            .chain(&self.menu_items)
+            .any(|&(id, node)| id == focus && self.layers[node as usize] >= floor);
+        if !inside {
+            self.focus = None;
+            self.settle = true;
+        }
+    }
+
     /// Tab and Shift+Tab: cycles through visible focusables, within the modal dialog if any.
     pub(super) fn move_focus(&mut self) {
-        let floor = self.modal.map_or(0, |node| self.layers[node as usize]);
+        let floor = self.modal_floor();
         let (tree, clips, layers) = (&self.tree, &self.clips, &self.layers);
         let reachable = |&&(_, node): &&(Id, u32)| {
             let n = node as usize;
@@ -72,7 +93,14 @@ impl Context {
             _ => step,
         });
         let layer_of = |&(_, node): &(Id, u32)| self.layers[node as usize];
-        let Some(top) = self.menu_items.iter().map(layer_of).max().filter(|_| step != 0) else {
+        let floor = self.modal_floor();
+        let Some(top) = self
+            .menu_items
+            .iter()
+            .map(layer_of)
+            .max()
+            .filter(|&layer| step != 0 && layer >= floor)
+        else {
             return;
         };
         let items = || self.menu_items.iter().filter(|item| layer_of(item) == top);

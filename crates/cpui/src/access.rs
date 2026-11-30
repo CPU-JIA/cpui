@@ -85,6 +85,13 @@ impl Access {
             position_in_set: None,
         }
     }
+
+    fn actions(&self) -> impl Iterator<Item = Action> + '_ {
+        actions(self.role)
+            .iter()
+            .copied()
+            .filter(|&action| !self.disabled && (!self.read_only || action != Action::SetValue))
+    }
 }
 
 fn node_id(id: Id) -> NodeId {
@@ -167,13 +174,18 @@ impl Context {
         let parents: Vec<Option<usize>> = (0..self.access.len()).map(parent_of).collect();
         // Items under a repeated key share ids; adapters reject a tree that lists one twice, so
         // keep the first.
+        let floor = self.modal_floor();
         let mut seen = IdSet::default();
-        let repeated: Vec<bool> = self.access.iter().map(|a| !seen.insert(a.id)).collect();
+        let hidden: Vec<bool> = self
+            .access
+            .iter()
+            .map(|a| self.layers[a.node as usize] < floor || !seen.insert(a.id))
+            .collect();
         // Records anywhere inside a widget named by its text are hidden. Parents are recorded after
         // children, so walk each ancestor chain.
         let shown: Vec<bool> = (0..self.access.len())
             .map(|i| {
-                if repeated[i] {
+                if hidden[i] {
                     return false;
                 }
                 // Skip empty text (such as blank table cells).
@@ -186,7 +198,7 @@ impl Context {
                 }
                 let mut ancestor = parents[i];
                 while let Some(p) = ancestor {
-                    if repeated[p] || speaks_for_children(self.access[p].role) {
+                    if hidden[p] || speaks_for_children(self.access[p].role) {
                         return false;
                     }
                     ancestor = parents[p];
@@ -289,10 +301,9 @@ impl Context {
             }
             if a.disabled {
                 node.set_disabled();
-            } else {
-                for action in actions(a.role) {
-                    node.add_action(*action);
-                }
+            }
+            for action in a.actions() {
+                node.add_action(action);
             }
             node.set_children(std::mem::take(&mut children[i]));
             update.push((node_id(a.id), node));
@@ -353,9 +364,11 @@ impl Context {
     /// ```
     pub fn accessibility_action(&mut self, request: ActionRequest) -> bool {
         // Only supported actions; disabled widgets ignore them.
+        let floor = self.modal_floor();
         let Some(target) = (self.access.iter())
+            .filter(|a| self.layers[a.node as usize] >= floor)
             .find(|a| node_id(a.id) == request.target_node)
-            .filter(|a| !a.disabled && actions(a.role).contains(&request.action))
+            .filter(|a| a.actions().any(|action| action == request.action))
             .map(|a| a.id)
         else {
             return false;
