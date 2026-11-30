@@ -85,6 +85,13 @@ impl Access {
             position_in_set: None,
         }
     }
+
+    fn actions(&self) -> impl Iterator<Item = Action> + '_ {
+        actions(self.role)
+            .iter()
+            .copied()
+            .filter(|&action| !self.disabled && (!self.read_only || action != Action::SetValue))
+    }
 }
 
 fn node_id(id: Id) -> NodeId {
@@ -289,10 +296,9 @@ impl Context {
             }
             if a.disabled {
                 node.set_disabled();
-            } else {
-                for action in actions(a.role) {
-                    node.add_action(*action);
-                }
+            }
+            for action in a.actions() {
+                node.add_action(action);
             }
             node.set_children(std::mem::take(&mut children[i]));
             update.push((node_id(a.id), node));
@@ -355,7 +361,7 @@ impl Context {
         // Only supported actions; disabled widgets ignore them.
         let Some(target) = (self.access.iter())
             .find(|a| node_id(a.id) == request.target_node)
-            .filter(|a| !a.disabled && actions(a.role).contains(&request.action))
+            .filter(|a| a.actions().any(|action| action == request.action))
             .map(|a| a.id)
         else {
             return false;
