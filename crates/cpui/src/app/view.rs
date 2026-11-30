@@ -98,7 +98,7 @@ pub(super) struct View {
     pub(super) surface: Option<Surface>,
     /// Cursor last sent to the window.
     pub(super) cursor: CursorIcon,
-    pub(super) dialog_open: bool,
+    dialog_open: Option<Arc<Id>>,
     /// Appearance last sent to the window.
     pub(super) appearance: Appearance,
     pub(super) modifiers: ModifiersState,
@@ -147,7 +147,7 @@ impl View {
             ctx,
             surface: None,
             cursor: CursorIcon::Default,
-            dialog_open: false,
+            dialog_open: None,
             appearance,
             modifiers: ModifiersState::empty(),
             shown: false,
@@ -225,8 +225,15 @@ impl View {
     }
 
     /// Chosen paths are read next frame by `Ui::file_dialog_result`.
-    pub(super) fn file_dialog_closed(&mut self, id: Id, paths: Option<Vec<PathBuf>>, trace: bool) {
-        self.dialog_open = false;
+    pub(super) fn file_dialog_closed(
+        &mut self,
+        request: &Arc<Id>,
+        paths: Option<Vec<PathBuf>>,
+        trace: bool,
+    ) {
+        let Some(id) = finish_file_dialog(&mut self.dialog_open, request) else {
+            return;
+        };
         if trace {
             let count = paths.as_ref().map_or(0, Vec::len);
             eprintln!("cpui: file dialog closed, {count} paths");
@@ -297,15 +304,16 @@ impl View {
         }
         // One file dialog per window at a time.
         if let Some((id, dialog)) = output.file_dialog.take()
-            && !self.dialog_open
+            && self.dialog_open.is_none()
         {
-            self.dialog_open = true;
+            let request = Arc::new(id);
+            self.dialog_open = Some(Arc::clone(&request));
             if trace {
                 eprintln!("cpui: file dialog {:?}", dialog.kind);
             }
             let (proxy, key) = (shared.proxy.clone(), self.key);
             let done = move |paths| {
-                let _ = proxy.send_event(Event::FileDialog(key, id, paths));
+                let _ = proxy.send_event(Event::FileDialog(key, request, paths));
             };
             platform::show_file_dialog(&window, dialog, Box::new(done));
         }
@@ -756,6 +764,11 @@ impl View {
     }
 }
 
+/// A late answer can arrive after another window took the same name and opened the same dialog.
+fn finish_file_dialog(pending: &mut Option<Arc<Id>>, request: &Arc<Id>) -> Option<Id> {
+    pending.take_if(|current| Arc::ptr_eq(current, request)).map(|id| *id)
+}
+
 /// Time between frames at a refresh rate in millihertz. Windows reports 0 or 1 Hz for the
 /// hardware default and Wayland 0 for an unknown rate: use 60 Hz below 20 Hz.
 fn frame_interval(millihertz: Option<u32>) -> Duration {
@@ -798,6 +811,17 @@ fn named_key(key: NamedKey) -> Option<Key> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_old_dialog_cannot_consume_a_new_request_with_the_same_id() {
+        let id = Id::ROOT.with("open");
+        let old = Arc::new(id);
+        let current = Arc::new(id);
+        let mut pending = Some(Arc::clone(&current));
+        assert_eq!(finish_file_dialog(&mut pending, &old), None);
+        assert_eq!(finish_file_dialog(&mut pending, &current), Some(id));
+        assert_eq!(finish_file_dialog(&mut pending, &current), None);
+    }
 
     #[test]
     fn frame_interval_falls_back_for_unknown_rates() {
