@@ -105,10 +105,37 @@ fn the_pointer_reaches_both_slider_endpoints() {
 
     let lo = 1_u64 << 53;
     let mut big = numbers(lo, lo..=lo + 1, true);
+    let bounds = big.first(Role::Slider).bounds().unwrap();
+    let y = ((bounds.y0 + bounds.y1) / 2.0) as f32;
     big.click_at(((bounds.x1 - 1.0) as f32, y));
     assert_eq!(big.app.value, lo + 1);
     big.click_at(((bounds.x0 + 1.0) as f32, y));
     assert_eq!(big.app.value, lo);
+}
+
+#[test]
+fn a_stepped_slider_snaps_to_the_nearer_endpoint_before_the_edge() {
+    fn check<N: cpui::Num + PartialEq + std::fmt::Debug + 'static>(
+        lo: N,
+        hi: N,
+        step: N,
+        last_step: N,
+    ) {
+        let mut d = numbers(lo, lo..=hi, true);
+        d.app.step = Some(step);
+        d.frame();
+        let slider = d.first(Role::Slider);
+        let b = slider.bounds().unwrap();
+        let y = center(&slider).1;
+        let inside_track = |fraction: f64| (b.x0 + 8.0 + fraction * (b.width() - 16.0)) as f32;
+        d.click_at((inside_track(0.94), y));
+        assert_eq!(d.app.value, last_step);
+        d.click_at((inside_track(0.97), y));
+        assert_eq!(d.app.value, hi);
+    }
+
+    check(0, 10, 3, 9);
+    check(0.0, 1.0, 0.3, 0.3 * 3.0);
 }
 
 #[test]

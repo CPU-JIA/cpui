@@ -62,7 +62,13 @@ macro_rules! integers {
                 // Only relative distances go through f64; adjacent large integers stay distinct.
                 let span = hi as i128 - lo as i128;
                 let step = step.map_or(1, |step| step as i128);
-                let offset = (at * span as f64 / step as f64).round() as i128 * step;
+                let raw = at * span as f64;
+                // The range can end between steps. Give that final, shorter interval its own
+                // midpoint, just like the intervals between full steps.
+                if raw >= span as f64 - (span % step) as f64 * 0.5 {
+                    return hi;
+                }
+                let offset = (raw / step as f64).round() as i128 * step;
                 (lo as i128 + offset.clamp(0, span)) as Self
             }
             fn fraction(self, lo: Self, hi: Self) -> f64 {
@@ -116,11 +122,15 @@ macro_rules! floats {
         impl sealed::Sealed for $t {
             fn interpolate(lo: Self, hi: Self, at: f64, step: Option<Self>) -> Self {
                 let (start, end) = (lo.to_f64(), hi.to_f64());
-                let offset = at * (end - start);
-                let offset = step.map_or(offset, |step| {
-                    let step = step.to_f64();
-                    (offset / step).round() * step
-                });
+                let span = end - start;
+                let offset = at * span;
+                let Some(step) = step.map(Num::to_f64) else {
+                    return Self::from_f64(start + offset).clamp_to(lo, hi);
+                };
+                if offset >= span - (span % step) * 0.5 {
+                    return hi;
+                }
+                let offset = (offset / step).round() * step;
                 Self::from_f64(start + offset).clamp_to(lo, hi)
             }
             fn fraction(self, lo: Self, hi: Self) -> f64 {
