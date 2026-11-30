@@ -40,27 +40,6 @@ impl App for Form {
     }
 }
 
-#[test]
-fn read_only_inputs_only_advertise_and_accept_focus() {
-    let mut d = Driver::new(Form {
-        name: "original".into(),
-        read_only: true,
-        ..Form::default()
-    });
-    let (target_node, node) = d.find(Role::TextInput);
-    assert!(node.supports_action(Action::Focus));
-    assert!(!node.supports_action(Action::SetValue));
-    let accepted = d.ctx.accessibility_action(ActionRequest {
-        action: Action::SetValue,
-        target_tree: TreeId::ROOT,
-        target_node,
-        data: Some(ActionData::Value("replacement".into())),
-    });
-    assert!(!accepted);
-    d.frame();
-    assert_eq!(d.app.name, "original");
-}
-
 struct Driver {
     r: Offscreen,
     ctx: Context,
@@ -367,4 +346,25 @@ fn focus_on_a_control_the_tree_leaves_out_falls_on_the_window() {
     assert!(update.nodes.iter().all(|(_, n)| n.role() != Role::TextInput));
     assert_eq!(update.focus, update.tree.as_ref().unwrap().root);
     accesskit_consumer::Tree::new(update, true);
+}
+
+#[test]
+fn read_only_inputs_only_advertise_and_accept_focus() {
+    let mut d = Driver::new(Form {
+        name: "original".into(),
+        read_only: true,
+        ..Form::default()
+    });
+    let (target_node, node) = d.find(Role::TextInput);
+    assert!(node.supports_action(Action::Focus));
+    assert!(!node.supports_action(Action::SetValue));
+    let accepted = d.ctx.accessibility_action(ActionRequest {
+        action: Action::SetValue,
+        target_tree: TreeId::ROOT,
+        target_node,
+        data: Some(ActionData::Value("replacement".into())),
+    });
+    assert!(!accepted);
+    d.frame();
+    assert_eq!(d.app.name, "original");
 }
