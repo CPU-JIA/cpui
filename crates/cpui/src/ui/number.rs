@@ -125,13 +125,13 @@ macro_rules! floats {
                 let span = end - start;
                 let offset = at * span;
                 let Some(step) = step.map(Num::to_f64) else {
-                    return Self::from_f64(start + offset).clamp_to(lo, hi);
+                    return Num::clamp_to(Self::from_f64(start + offset), lo, hi);
                 };
                 if offset >= span - (span % step) * 0.5 {
                     return hi;
                 }
                 let offset = (offset / step).round() * step;
-                Self::from_f64(start + offset).clamp_to(lo, hi)
+                Num::clamp_to(Self::from_f64(start + offset), lo, hi)
             }
             fn fraction(self, lo: Self, hi: Self) -> f64 {
                 (self.to_f64() - lo.to_f64()) / (hi.to_f64() - lo.to_f64())
