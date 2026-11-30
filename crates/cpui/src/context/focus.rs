@@ -44,6 +44,11 @@ impl Context {
 
     /// Drops keyboard focus below the top modal, after its opening has saved the prior focus.
     pub(super) fn contain_modal_focus(&mut self) {
+        if std::mem::take(&mut self.modal_focus_restored) {
+            // A button can close its own dialog after this pass laid out its scrim.
+            self.settle = true;
+            return;
+        }
         let Some(focus) = self.focus.filter(|_| self.modal.is_some()) else {
             return;
         };
