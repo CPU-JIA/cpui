@@ -8,6 +8,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 - On Windows, application windows now open. They were created hidden and waited for a paint request before their first frame, which Windows never sends to a hidden window, so no window was ever shown.
 - Animations no longer crash an application on a display that reports a refresh rate of 0 Hz, as Windows can in a virtual machine or over Remote Desktop, and as Wayland does for an unknown rate. Such a display, or one reporting 1 Hz, animates at 60 frames a second.
+- Clicks in web applications land on the controls they point at when the browser reports different display and input pixel scales, as it can under device emulation.
 - With a screen reader on, items that share a key no longer crash the application. The accessibility tree listed both under one id, which the platform adapters reject; it now lists the first. Focus on a control the tree leaves out, such as an input inside a widget described as a button, no longer crashes it either and falls on the window.
 - Modal dialogs keep keyboard and assistive technology actions inside the active dialog, including when they are declared in a table, accordion or another dialog.
 - On macOS, quitting with the Quit menu item, Command + Q or the Dock asks `App::close_requested` for each window, as closing them does, and quits only if all agree. It quit at once, so a confirmation such as "Discard changes?" was skipped. A logout, restart or shutdown still quits without asking.

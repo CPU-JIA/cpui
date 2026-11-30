@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use wasm_bindgen::{Clamped, JsCast};
 use web_sys::{CanvasRenderingContext2d, ImageData};
+use winit::dpi::{LogicalSize, PhysicalSize};
 use winit::platform::web::WindowExtWebSys;
 use winit::window::Window;
 
@@ -15,6 +16,44 @@ use crate::draw::canvas::{Canvas, IRect};
 
 /// Largest conversion buffer kept between frames; small repaints reuse it.
 const KEPT_BYTES: usize = 256 << 10;
+
+/// Keep winit's device-pixel content box through normal pixel rounding. Device emulation can
+/// report that box at the host display's density while pointer events use a different ratio.
+pub(super) fn surface_size(window: &Window) -> Option<PhysicalSize<u32>> {
+    let canvas = window.canvas()?;
+    let style = web_sys::window()?.get_computed_style(&canvas).ok()??;
+    let pixels = |property| {
+        let value = style.get_property_value(property).ok()?;
+        value.strip_suffix("px")?.parse::<f64>().ok()
+    };
+    let (mut width, mut height) = (pixels("width")?, pixels("height")?);
+    if style.get_property_value("box-sizing").ok()?.trim() == "border-box" {
+        width -= pixels("padding-left")?
+            + pixels("padding-right")?
+            + pixels("border-left-width")?
+            + pixels("border-right-width")?;
+        height -= pixels("padding-top")?
+            + pixels("padding-bottom")?
+            + pixels("border-top-width")?
+            + pixels("border-bottom-width")?;
+    }
+    if !(width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0) {
+        return None;
+    }
+    let actual = window.inner_size();
+    let expected = LogicalSize::new(width, height).to_physical::<u32>(window.scale_factor());
+    let dimension = |actual: u32, expected: u32| {
+        if actual.abs_diff(expected) > 1 {
+            expected
+        } else {
+            actual
+        }
+    };
+    Some(PhysicalSize::new(
+        dimension(actual.width, expected.width),
+        dimension(actual.height, expected.height),
+    ))
+}
 
 pub(crate) struct Presenter {
     canvas: web_sys::HtmlCanvasElement,
