@@ -3,8 +3,9 @@
 # result is the commit status "CLA" on the pull request; require that status in the branch rules.
 #
 # Signatures are stored in signatures/cla.json on the `cla-signatures` branch of this repository.
-# pull_request_target runs this workflow from the base branch with write access, so it never
-# checks out or runs code from the pull request.
+# Every run records the signatures in all comments of its pull request, so one that a cancelled or
+# failed run missed is recorded by the next. pull_request_target runs this workflow from the base
+# branch with write access, so it never checks out or runs code from the pull request.
 
 name: CLA
 
@@ -19,21 +20,24 @@ permissions:
   pull-requests: write
   statuses: write
 
-# Signatures are written to one file, so runs are handled one at a time.
+# One pull request at a time: a newer run replaces a waiting one, which it covers by reading every
+# comment again. Runs for different pull requests write the signatures file with a retry.
 concurrency:
-  group: cla
+  group: cla-${{ github.event.pull_request.number || github.event.issue.number }}
   cancel-in-progress: false
 
 jobs:
   cla:
     runs-on: ubuntu-24.04
+    # Forks copy this workflow but not the signatures, so it runs only in this repository.
     if: >-
-      github.event_name == 'pull_request_target'
-      || (github.event.issue.pull_request
-          && github.event.comment.user.type != 'Bot'
-          && (github.event.comment.body == 'recheck'
-              || contains(github.event.comment.body,
-                          'I have read the CLA Document and I hereby sign the CLA')))
+      github.repository == 'DEEIX-AI/cpui'
+      && (github.event_name == 'pull_request_target'
+          || (github.event.issue.pull_request
+              && github.event.comment.user.type != 'Bot'
+              && (github.event.comment.body == 'recheck'
+                  || contains(github.event.comment.body,
+                              'I have read the CLA Document and I hereby sign the CLA'))))
     steps:
       - uses: actions/github-script@v9
         with:
@@ -61,36 +65,60 @@ jobs:
                 && !ALLOWED.has(user.login.toLowerCase())) authors.set(user.id, user.login);
             }
 
-            let signatures = { signedContributors: [] };
-            let fileSha;
-            try {
-              const { data } = await github.rest.repos.getContent({ owner, repo, path: FILE, ref: BRANCH });
-              signatures = JSON.parse(Buffer.from(data.content, "base64").toString("utf8"));
-              fileSha = data.sha;
-            } catch (error) {
-              if (error.status !== 404) throw error;
-            }
-            const signed = new Set(signatures.signedContributors.map((entry) => entry.id));
+            const read = async () => {
+              try {
+                const { data } = await github.rest.repos.getContent({ owner, repo, path: FILE, ref: BRANCH });
+                return { signatures: JSON.parse(Buffer.from(data.content, "base64").toString("utf8")), sha: data.sha };
+              } catch (error) {
+                if (error.status !== 404) throw error;
+                return { signatures: { signedContributors: [] }, sha: undefined };
+              }
+            };
+            const signedIn = (signatures) => new Set(signatures.signedContributors.map((entry) => entry.id));
+            const signed = signedIn((await read()).signatures);
 
             // A signature is a line that is exactly the sentence, outside quoted (">") lines, so a
             // reply that quotes the request and adds the sentence also counts.
-            const comment = context.payload.comment;
-            const signs = (body) => body.split(/\r?\n/)
+            const signs = (body) => (body ?? "").split(/\r?\n/)
               .filter((line) => !/^\s*>/.test(line))
               .some((line) => line.trim().toLowerCase() === SENTENCE.toLowerCase());
-            if (comment && signs(comment.body) && authors.has(comment.user.id) && !signed.has(comment.user.id)) {
-              signatures.signedContributors.push({
-                name: comment.user.login, id: comment.user.id, comment_id: comment.id,
-                created_at: comment.created_at, repoId: context.payload.repository.id, pullRequestNo: number,
-              });
-              await github.rest.repos.createOrUpdateFileContents({
-                owner, repo, path: FILE, branch: BRANCH, sha: fileSha,
-                message: `chore: record the CLA signature of ${comment.user.login}`,
-                content: Buffer.from(`${JSON.stringify(signatures, null, 2)}\n`).toString("base64"),
-              });
-              signed.add(comment.user.id);
-              core.info(`Recorded the signature of ${comment.user.login}.`);
+            const comments = await github.paginate(github.rest.issues.listComments,
+              { owner, repo, issue_number: number, per_page: 100 });
+            const unrecorded = new Map();
+            for (const item of comments) {
+              const id = item.user?.id;
+              if (authors.has(id) && !signed.has(id) && !unrecorded.has(id) && signs(item.body)) {
+                unrecorded.set(id, item);
+              }
             }
+            // Runs for other pull requests may write the file meanwhile: on a conflict, read it
+            // again and retry.
+            for (let attempt = 1; unrecorded.size; attempt++) {
+              const { signatures, sha } = await read();
+              const known = signedIn(signatures);
+              const added = [...unrecorded.values()].filter((item) => !known.has(item.user.id));
+              if (!added.length) break;
+              for (const item of added) {
+                signatures.signedContributors.push({
+                  name: item.user.login, id: item.user.id, comment_id: item.id,
+                  created_at: item.created_at, repoId: context.payload.repository.id, pullRequestNo: number,
+                });
+              }
+              const names = added.map((item) => item.user.login).join(", ");
+              try {
+                await github.rest.repos.createOrUpdateFileContents({
+                  owner, repo, path: FILE, branch: BRANCH, sha,
+                  message: `chore: record the CLA signature of ${names}`,
+                  content: Buffer.from(`${JSON.stringify(signatures, null, 2)}\n`).toString("base64"),
+                });
+                core.info(`Recorded the signature of ${names}.`);
+                break;
+              } catch (error) {
+                if (attempt >= 5 || ![409, 422].includes(error.status)) throw error;
+                core.info(`The signatures changed while writing; reading them again (${attempt}).`);
+              }
+            }
+            for (const id of unrecorded.keys()) signed.add(id);
 
             const missing = [...authors].filter(([id]) => !signed.has(id)).map(([, login]) => login);
             const passed = missing.length === 0 && unlinked.size === 0;
@@ -101,8 +129,6 @@ jobs:
               description: (passed ? "All commit authors have signed the CLA" : `Waiting for ${waiting}`).slice(0, 140),
             });
 
-            const comments = await github.paginate(github.rest.issues.listComments,
-              { owner, repo, issue_number: number, per_page: 100 });
             const previous = comments.find((item) => item.user.type === "Bot" && item.body.includes(MARKER));
             let body;
             if (passed) {
