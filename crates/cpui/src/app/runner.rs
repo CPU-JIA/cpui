@@ -24,8 +24,8 @@ pub(super) enum Event {
     Wake,
     /// The system appearance changed (from the desktop portal on Linux and other Unix desktops).
     Appearance,
-    /// A file dialog closed: window, dialog id and paths (`None` if cancelled).
-    FileDialog(Window, Id, Option<Vec<PathBuf>>),
+    /// A file dialog closed: window, the request that opened it, and the selected paths.
+    FileDialog(Window, Arc<Id>, Option<Vec<PathBuf>>),
     /// The user quit the application (macOS).
     Quit,
 }
@@ -262,9 +262,9 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
             Event::Appearance => {
                 self.views.iter_mut().for_each(View::system_appearance_changed);
             }
-            Event::FileDialog(key, id, paths) => {
+            Event::FileDialog(key, request, paths) => {
                 if let Some(view) = self.views.iter_mut().find(|v| v.key == key) {
-                    view.file_dialog_closed(id, paths, trace);
+                    view.file_dialog_closed(&request, paths, trace);
                 }
             }
             Event::Access(event) => {
