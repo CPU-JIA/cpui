@@ -10,6 +10,7 @@ struct Numbers<N> {
     value: N,
     range: std::ops::RangeInclusive<N>,
     slider: bool,
+    step: Option<N>,
     changes: u32,
 }
 
@@ -17,7 +18,9 @@ impl<N: cpui::Num + 'static> App for Numbers<N> {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         ui.column().p(10).w(300).children(|ui| {
             let changed = if self.slider {
-                ui.slider(&mut self.value, self.range.clone()).changed()
+                ui.slider(&mut self.value, self.range.clone())
+                    .when_some(self.step, |slider, step| slider.step(step))
+                    .changed()
             } else {
                 ui.number_input(&mut self.value, self.range.clone()).changed()
             };
@@ -35,6 +38,7 @@ fn numbers<N: cpui::Num + 'static>(
         value,
         range,
         slider,
+        step: None,
         changes: 0,
     };
     Driver::with_size(app, 320.0, 100.0)
@@ -85,6 +89,53 @@ fn large_integers_are_left_untouched_until_the_user_changes_them() {
     d.app.value = u64::MAX;
     d.key(Key::Up);
     assert_eq!(d.app.value, u64::MAX);
+}
+
+#[test]
+fn the_pointer_reaches_both_slider_endpoints() {
+    let mut stepped = numbers(0_i32, 0..=10, true);
+    stepped.app.step = Some(3);
+    stepped.frame();
+    let bounds = stepped.first(Role::Slider).bounds().unwrap();
+    let y = ((bounds.y0 + bounds.y1) / 2.0) as f32;
+    stepped.click_at(((bounds.x1 - 1.0) as f32, y));
+    assert_eq!(stepped.app.value, 10);
+    stepped.click_at(((bounds.x0 + 1.0) as f32, y));
+    assert_eq!(stepped.app.value, 0);
+
+    let lo = 1_u64 << 53;
+    let mut big = numbers(lo, lo..=lo + 1, true);
+    let bounds = big.first(Role::Slider).bounds().unwrap();
+    let y = ((bounds.y0 + bounds.y1) / 2.0) as f32;
+    big.click_at(((bounds.x1 - 1.0) as f32, y));
+    assert_eq!(big.app.value, lo + 1);
+    big.click_at(((bounds.x0 + 1.0) as f32, y));
+    assert_eq!(big.app.value, lo);
+}
+
+#[test]
+fn a_stepped_slider_snaps_to_the_nearer_endpoint_before_the_edge() {
+    fn check<N: cpui::Num + PartialEq + std::fmt::Debug + 'static>(
+        lo: N,
+        hi: N,
+        step: N,
+        last_step: N,
+    ) {
+        let mut d = numbers(lo, lo..=hi, true);
+        d.app.step = Some(step);
+        d.frame();
+        let slider = d.first(Role::Slider);
+        let b = slider.bounds().unwrap();
+        let y = center(&slider).1;
+        let inside_track = |fraction: f64| (b.x0 + 8.0 + fraction * (b.width() - 16.0)) as f32;
+        d.click_at((inside_track(0.94), y));
+        assert_eq!(d.app.value, last_step);
+        d.click_at((inside_track(0.97), y));
+        assert_eq!(d.app.value, hi);
+    }
+
+    check(0, 10, 3, 9);
+    check(0.0, 1.0, 0.3, 0.3 * 3.0);
 }
 
 #[test]
