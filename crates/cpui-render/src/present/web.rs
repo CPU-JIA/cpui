@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use wasm_bindgen::{Clamped, JsCast};
 use web_sys::{CanvasRenderingContext2d, ImageData};
+use winit::dpi::{LogicalSize, PhysicalSize};
 use winit::platform::web::WindowExtWebSys;
 use winit::window::Window;
 
@@ -15,6 +16,15 @@ use crate::draw::canvas::{Canvas, IRect};
 
 /// Largest conversion buffer kept between frames; small repaints reuse it.
 const KEPT_BYTES: usize = 256 << 10;
+
+/// The pointer and layout both use CSS pixels. The browser can report a device-pixel content
+/// box at the host display's density even when its current device pixel ratio is different.
+pub(super) fn surface_size(window: &Window) -> Option<PhysicalSize<u32>> {
+    let canvas = window.canvas()?;
+    let (width, height) = (canvas.client_width(), canvas.client_height());
+    (width > 0 && height > 0)
+        .then(|| LogicalSize::new(width, height).to_physical(window.scale_factor()))
+}
 
 pub(crate) struct Presenter {
     canvas: web_sys::HtmlCanvasElement,
