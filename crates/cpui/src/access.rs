@@ -145,11 +145,13 @@ impl Context {
     pub fn accessibility(&self) -> TreeUpdate {
         let text = |r: &Range<u32>| &self.strings[r.start as usize..r.end as usize];
         let nodes = &self.tree.nodes;
-        // Record of each node, to find the nearest recorded ancestor.
+        let floor = self.modal_floor();
+        // Find ancestors within the active layer. A modal can be declared inside a background
+        // row or accordion item, but its accessibility subtree belongs above that background.
         let mut owner = vec![usize::MAX; nodes.len()];
         for (i, a) in self.access.iter().enumerate() {
             let slot = &mut owner[a.node as usize];
-            if *slot == usize::MAX {
+            if *slot == usize::MAX && self.layers[a.node as usize] >= floor {
                 *slot = i;
             }
         }
@@ -168,12 +170,16 @@ impl Context {
         // Items under a repeated key share ids; adapters reject a tree that lists one twice, so
         // keep the first.
         let mut seen = IdSet::default();
-        let repeated: Vec<bool> = self.access.iter().map(|a| !seen.insert(a.id)).collect();
+        let hidden: Vec<bool> = self
+            .access
+            .iter()
+            .map(|a| self.layers[a.node as usize] < floor || !seen.insert(a.id))
+            .collect();
         // Records anywhere inside a widget named by its text are hidden. Parents are recorded after
         // children, so walk each ancestor chain.
         let shown: Vec<bool> = (0..self.access.len())
             .map(|i| {
-                if repeated[i] {
+                if hidden[i] {
                     return false;
                 }
                 // Skip empty text (such as blank table cells).
@@ -186,7 +192,7 @@ impl Context {
                 }
                 let mut ancestor = parents[i];
                 while let Some(p) = ancestor {
-                    if repeated[p] || speaks_for_children(self.access[p].role) {
+                    if hidden[p] || speaks_for_children(self.access[p].role) {
                         return false;
                     }
                     ancestor = parents[p];
@@ -353,7 +359,9 @@ impl Context {
     /// ```
     pub fn accessibility_action(&mut self, request: ActionRequest) -> bool {
         // Only supported actions; disabled widgets ignore them.
+        let floor = self.modal_floor();
         let Some(target) = (self.access.iter())
+            .filter(|a| self.layers[a.node as usize] >= floor)
             .find(|a| node_id(a.id) == request.target_node)
             .filter(|a| !a.disabled && actions(a.role).contains(&request.action))
             .map(|a| a.id)

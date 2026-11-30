@@ -105,7 +105,9 @@ impl Context {
         let Some((id, mut cursor)) = self.text_selection else {
             return;
         };
-        let Some(node) = node_of(&self.selectables, id) else {
+        let Some(node) = node_of(&self.selectables, id)
+            .filter(|&node| self.layers[node as usize] >= self.modal_floor())
+        else {
             self.text_selection = None;
             return;
         };

@@ -37,6 +37,37 @@ impl App for Form {
     }
 }
 
+#[test]
+fn a_modal_blocks_background_typing_and_accessibility_and_restores_focus() {
+    let mut d = Driver::new(Form {
+        name: "original".into(),
+        ..Form::default()
+    });
+    d.act(Role::TextInput, Action::Focus, None);
+    let (field, _) = d.find(Role::TextInput);
+    let (target_node, _) = d.find(Role::Button);
+    d.app.dialog = true;
+    d.frame();
+    assert!(d.nodes().iter().all(|(id, _)| *id != field && *id != target_node));
+    assert!(!d.ctx.accessibility_action(ActionRequest {
+        action: Action::Click,
+        target_tree: TreeId::ROOT,
+        target_node,
+        data: None,
+    }));
+    d.ctx.input.text.push_str("background");
+    d.frame();
+    assert_eq!(d.app.name, "original");
+    assert_eq!(d.app.clicks, 0);
+
+    // Stop sending the open request, then dismiss the dialog as a user would.
+    d.app.dialog = false;
+    d.ctx.input.keys.push(Key::Escape);
+    d.frame();
+    d.frame();
+    assert_eq!(d.ctx.accessibility().focus, field);
+}
+
 struct Driver {
     r: Offscreen,
     ctx: Context,
@@ -280,6 +311,7 @@ fn trees_are_valid_for_the_platform_adapters() {
     let tree = accesskit_consumer::Tree::new(d.ctx.accessibility(), true);
     assert!(tree.state().root().children().count() > 0);
     d.app.dialog = false;
+    d.ctx.input.keys.push(Key::Escape);
     d.frame();
     d.act(Role::ComboBox, Action::Click, None);
     assert_eq!(d.find(Role::ComboBox).1.is_expanded(), Some(true));
