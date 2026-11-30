@@ -4,7 +4,9 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use cpui_render::{Font, Rect, Renderer};
+use cpui_render::{Direction, Font, Rect, Renderer};
+use unicode_bidi::BidiClass;
+use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::context::Context;
 use crate::context::touch::{EditCommand, move_end};
@@ -55,6 +57,133 @@ impl Layout<'_> {
         } else {
             self.width(text)
         }
+    }
+
+    /// Moves to the next visual grapheme or word in the direction of the key.
+    fn horizontal(
+        &self,
+        text: &str,
+        lines: &[(usize, usize)],
+        pos: usize,
+        right: bool,
+        word: bool,
+    ) -> usize {
+        let mut row = Self::line_of(lines, pos);
+        let (start, end) = lines[row];
+        let line = &text[start..end];
+        let dir = crate::wrap::paragraph_dir(text, start);
+        let has_rtl = !line.is_ascii()
+            && line.chars().any(|c| {
+                matches!(
+                    unicode_bidi::bidi_class(c),
+                    BidiClass::R | BidiClass::AL | BidiClass::RLE | BidiClass::RLO | BidiClass::RLI
+                )
+            });
+        if self.password || (!dir.is_rtl() && !has_rtl) {
+            return match (right, word) {
+                (true, true) => edit::next_word(text, pos),
+                (false, true) => edit::prev_word(text, pos),
+                (true, false) => edit::next_grapheme(text, pos),
+                (false, false) => edit::prev_grapheme(text, pos),
+            };
+        }
+
+        let down = right != dir.is_rtl();
+        let mut at = pos;
+        loop {
+            let (start, end) = lines[row];
+            let dir = crate::wrap::paragraph_dir(text, start);
+            // A shared line end belongs to the following row. While moving up, taking that
+            // stop would put the caret back on the row it just left.
+            let skip_end = !down && lines.get(row + 1).is_some_and(|next| next.0 == end);
+            if let Some(next) = self.visual_neighbor(
+                &text[start..end],
+                dir,
+                at.clamp(start, end) - start,
+                right,
+                word,
+                skip_end,
+            ) {
+                return start + next;
+            }
+            let next_row = if down {
+                (row + 1 < lines.len()).then_some(row + 1)
+            } else {
+                row.checked_sub(1)
+            };
+            let Some(next) = next_row else {
+                return pos;
+            };
+            row = next;
+            let edge = if right {
+                f32::NEG_INFINITY
+            } else {
+                f32::INFINITY
+            };
+            at = self.offset(text, lines, (edge, (row as f32 + 0.5) * self.advance));
+            if at != pos && Self::line_of(lines, at) == row {
+                return at;
+            }
+            // A soft wrap can share the same byte with the adjacent row. Move one stop into
+            // that row so the next key can continue instead of returning the same offset.
+        }
+    }
+
+    fn visual_neighbor(
+        &self,
+        line: &str,
+        dir: Direction,
+        at: usize,
+        right: bool,
+        word: bool,
+        skip_end: bool,
+    ) -> Option<usize> {
+        let fonts = self.renderer.font_system();
+        let current = fonts.caret_x(self.face(), line, dir, at);
+        let mut stops = if word {
+            let mut stops = vec![0];
+            stops.extend(
+                line.split_word_bound_indices()
+                    .filter(|(_, part)| part.chars().any(char::is_alphanumeric))
+                    .map(|(i, part)| {
+                        if right != Direction::of(part).is_rtl() {
+                            i + part.len()
+                        } else {
+                            i
+                        }
+                    }),
+            );
+            stops
+        } else {
+            line.grapheme_indices(true).map(|(i, _)| i).collect()
+        };
+        stops.push(line.len());
+        if skip_end {
+            stops.retain(|&pos| pos != line.len());
+        }
+        let mut neighbor = None;
+        fonts.clusters(self.face(), line, dir, |cluster| {
+            let a = cluster.range.start;
+            let from = stops.partition_point(|&i| i < a || (a > 0 && i == a));
+            let to = stops.partition_point(|&i| i <= cluster.range.end);
+            let count = line[cluster.range.clone()].chars().count().max(1);
+            for &i in &stops[from..to] {
+                // Like the painted caret, a boundary belongs to the preceding logical cluster.
+                let fraction = line[a..i].chars().count() as f32 / count as f32;
+                let fraction = if cluster.rtl {
+                    1.0 - fraction
+                } else {
+                    fraction
+                };
+                let x = cluster.x + cluster.width * fraction;
+                let distance = if right { x - current } else { current - x };
+                // Two logical offsets at a direction change can paint the same caret.
+                if distance > 1.0 / 1024.0 && neighbor.is_none_or(|(best, _)| distance < best) {
+                    neighbor = Some((distance, i));
+                }
+            }
+        });
+        neighbor.map(|(_, pos)| pos)
     }
 
     /// The position of `pos` from the text area's top left, before scrolling.
@@ -304,18 +433,26 @@ impl Editor<'_, '_> {
         let caret = self.cursor.caret;
         let line = self.lines[Layout::line_of(&self.lines, caret)];
         match key {
-            Key::Left if self.cursor.has_selection() && !shift => {
-                self.cursor = Cursor::at(self.cursor.selection().start);
+            Key::Left | Key::Right if self.cursor.has_selection() && !shift => {
+                let range = self.cursor.selection();
+                let (x0, y0) = self.point(range.start);
+                let (x1, y1) = self.point(range.end);
+                let left_is_start = if y0 == y1 {
+                    x0 <= x1
+                } else {
+                    !crate::wrap::paragraph_dir(value, range.start).is_rtl()
+                };
+                let keep_start = left_is_start == (key == Key::Left);
+                self.cursor = Cursor::at(if keep_start { range.start } else { range.end });
             }
-            Key::Right if self.cursor.has_selection() && !shift => {
-                self.cursor = Cursor::at(self.cursor.selection().end);
-            }
-            Key::Left => self.cursor.move_to(edit::prev_grapheme(value, caret), shift),
-            Key::Right => self.cursor.move_to(edit::next_grapheme(value, caret), shift),
             Key::WordLeft if password => self.cursor.move_to(0, shift),
             Key::WordRight if password => self.cursor.move_to(value.len(), shift),
-            Key::WordLeft => self.cursor.move_to(edit::prev_word(value, caret), shift),
-            Key::WordRight => self.cursor.move_to(edit::next_word(value, caret), shift),
+            Key::Left | Key::Right | Key::WordLeft | Key::WordRight => {
+                let right = matches!(key, Key::Right | Key::WordRight);
+                let word = matches!(key, Key::WordLeft | Key::WordRight);
+                let next = self.layout.horizontal(value, &self.lines, caret, right, word);
+                self.cursor.move_to(next, shift);
+            }
             Key::Home => self.cursor.move_to(line.0, shift),
             Key::End => self.cursor.move_to(line.1, shift),
             Key::Up | Key::Down if self.multiline => {
