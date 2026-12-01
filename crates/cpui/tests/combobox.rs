@@ -2,9 +2,12 @@
 
 mod common;
 
+use std::cell::Cell;
+use std::fmt;
+
 use common::Driver;
 use cpui::accesskit::Role;
-use cpui::{App, Key, Ui};
+use cpui::{App, Key, Sizing, Ui};
 
 const FRUITS: [(u8, &str); 5] = [
     (1, "Apple"),
@@ -51,6 +54,81 @@ fn it_shows_the_placeholder_until_a_value_matches() {
     d.app.fruit = 3;
     d.frame();
     assert_eq!(d.first(Role::ComboBox).value(), Some("Banana"));
+}
+
+#[test]
+fn a_closed_unfocused_combobox_skips_match_formatting() {
+    struct Label {
+        text: &'static str,
+        formats: Cell<usize>,
+    }
+
+    impl fmt::Display for Label {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            self.formats.set(self.formats.get() + 1);
+            f.write_str(self.text)
+        }
+    }
+
+    struct Picker {
+        selected: Vec<u8>,
+        multiple: bool,
+        width: Option<Sizing>,
+        options: [(u8, Label); 2],
+    }
+
+    impl App for Picker {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().w(260).children(|ui| {
+                let field = if self.multiple {
+                    ui.multi_combobox(&mut self.selected, &self.options)
+                } else {
+                    ui.combobox(&mut self.selected[0], &self.options)
+                };
+                field.when_some(self.width, |field, width| field.w(width));
+            });
+        }
+    }
+
+    for (width, multiple, formats) in [
+        (Some(Sizing::Fixed(200.0)), false, 0),
+        (Some(Sizing::FILL), false, 0),
+        (Some(Sizing::Percent(0.75)), false, 0),
+        (None, true, 0),
+        (None, false, 1), // Automatic width still checks its measurement cache.
+    ] {
+        let mut d = Driver::new(Picker {
+            selected: vec![1],
+            multiple,
+            width,
+            options: [(1, "Apple"), (2, "Pear")].map(|(id, text)| {
+                (
+                    id,
+                    Label {
+                        text,
+                        formats: Cell::new(0),
+                    },
+                )
+            }),
+        });
+        d.app.options[1].1.formats.set(0);
+        d.frame();
+        let field = d.first(Role::ComboBox);
+        assert_eq!(field.is_expanded(), Some(false));
+        assert_eq!(
+            d.app.options[1].1.formats.get(),
+            formats,
+            "unselected label formats with width {width:?}, multiple: {multiple}"
+        );
+
+        d.app.options[1].1.text = "Green pear";
+        d.click_node(&field);
+        d.frame();
+        let pear = d.node(Role::ListBoxOption, "Green pear");
+        d.click_node(&pear);
+        let expected: &[u8] = if multiple { &[1, 2] } else { &[2] };
+        assert_eq!(d.app.selected, expected);
+    }
 }
 
 #[test]

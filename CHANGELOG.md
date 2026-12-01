@@ -8,6 +8,10 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 - `Input::push_key` adds an editing key after the text typed so far, so frames driven by hand keep the order of keys and text. (#53)
 
+### Changed
+
+- Closed, unfocused comboboxes take less time to redraw. (#50)
+
 ### Fixed
 
 - Keys and text that arrive before the same frame take effect in the order they were typed, so Backspace no longer removes a later character, text typed after Tab goes to the next field, and text typed after Enter follows what Enter did. (#53)
