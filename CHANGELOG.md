@@ -2,6 +2,12 @@
 
 All notable changes to CPUI are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The [versioning policy](https://cpui.io/guides/versioning/) defines breaking changes and how APIs are deprecated.
 
+## [Unreleased]
+
+### Fixed
+
+- Pressing an arrow key right after Home or End on tabs no longer lands on the wrong tab. (#52)
+
 ## [0.1.2] - 2026-11-30
 
 Visual caret movement in right-to-left text, CJK punctuation that follows the text around it, less copying per frame on Windows and Wayland, and fixes for windows that stayed hidden on Windows, crashes, quitting on macOS, non-Latin keyboard layouts and input methods.
@@ -157,6 +163,7 @@ The first release.
 
 - Guides in English and Chinese, published at [cpui.io](https://cpui.io), and a runnable example for every public item.
 
+[Unreleased]: https://github.com/DEEIX-AI/cpui/compare/v0.1.2...HEAD
 [0.1.2]: https://github.com/DEEIX-AI/cpui/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/DEEIX-AI/cpui/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/DEEIX-AI/cpui/releases/tag/v0.1.0
