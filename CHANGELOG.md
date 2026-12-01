@@ -15,6 +15,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Fixed
 
 - Punctuation such as `—` and `“ ”` now takes the font of the CJK text around it, whether or not the line also has Latin letters (#43).
+- Screen readers and other assistive tools can now set a number input to a number, not only to text (#46).
 
 ## [0.1.2] - 2026-11-30
 
