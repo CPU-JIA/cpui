@@ -92,8 +92,9 @@ impl<V: PartialEq + Clone, T: Display> Widget for Tabs<'_, V, T> {
         let mut current = tabs.iter().position(|(v, _)| v == value);
         if focused && !tabs.is_empty() {
             let changed;
+            let ends = Some((Key::Home, Key::End));
             (current, changed) =
-                ui.arrow_choice((Key::Left, Key::Right), current, tabs.len(), true);
+                ui.arrow_choice((Key::Left, Key::Right), ends, current, tabs.len());
             response.changed |= changed;
         }
         // The tabs lie over one mark, which slides to the selected tab.
