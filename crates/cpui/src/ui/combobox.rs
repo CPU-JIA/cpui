@@ -70,6 +70,33 @@ struct State {
     lower: String,
 }
 
+impl State {
+    /// Collects option text for this pass, filtering by the typed query when present.
+    fn collect_matches<V, T: Display>(
+        &mut self,
+        ui: &mut Ui<'_>,
+        options: &[(V, T)],
+        matches: &mut Vec<(usize, Range<u32>)>,
+    ) {
+        self.needle.clear();
+        if self.typed {
+            self.needle.extend(self.query.chars().flat_map(char::to_lowercase));
+        }
+        for (i, (_, label)) in options.iter().enumerate() {
+            let range = ui.push_text(label);
+            let text = &ui.ctx.strings[range.start as usize..range.end as usize];
+            if !self.needle.is_empty() {
+                self.lower.clear();
+                self.lower.extend(text.chars().flat_map(char::to_lowercase));
+                if !self.lower.contains(self.needle.as_str()) {
+                    continue;
+                }
+            }
+            matches.push((i, range));
+        }
+    }
+}
+
 impl<'a> Ui<'a> {
     /// A select you can type in. The field shows the option whose value equals `value`; clicking
     /// it, or typing in it, lists the options under it, and what is typed filters them,
@@ -270,34 +297,11 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
             open = false;
         }
 
-        // The inner input can still take focus on a press or a long press in this pass.
-        let editing = focused
-            || (pressed && ui.ctx.hot == Some(input))
-            || ui.ctx.touch.long_press == Some(input);
-        let matching_options = if !open && !editing && matches!(width, Some(Sizing::Fixed(_))) {
-            &[]
-        } else {
-            options
-        };
-
-        // Case-insensitive filter, once the user types.
         let mut matches = std::mem::take(&mut state.matches);
         matches.clear();
-        state.needle.clear();
-        if state.typed {
-            state.needle.extend(state.query.chars().flat_map(char::to_lowercase));
-        }
-        for (i, (_, label)) in matching_options.iter().enumerate() {
-            let range = ui.push_text(label);
-            let text = &ui.ctx.strings[range.start as usize..range.end as usize];
-            if !state.needle.is_empty() {
-                state.lower.clear();
-                state.lower.extend(text.chars().flat_map(char::to_lowercase));
-                if !state.lower.contains(state.needle.as_str()) {
-                    continue;
-                }
-            }
-            matches.push((i, range));
+        let matches_built = open || focused;
+        if matches_built {
+            state.collect_matches(ui, options, &mut matches);
         }
         let last = matches.len().saturating_sub(1);
         state.active = state.active.min(last);
@@ -451,6 +455,10 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
         }
 
         if open {
+            // The text field can open the popup while it is being built.
+            if !matches_built {
+                state.collect_matches(ui, options, &mut matches);
+            }
             let (pointer, moved);
             (pointer, moved) = (ui.ctx.input.pointer, ui.ctx.input.pointer != state.pointer);
             state.pointer = pointer;

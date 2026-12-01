@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
-- Fixed-width comboboxes take less time to redraw while closed and unfocused. (#50)
+- Closed, unfocused comboboxes take less time to redraw. (#50)
 
 ### Fixed
 
