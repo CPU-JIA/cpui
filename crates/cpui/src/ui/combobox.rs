@@ -311,10 +311,16 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
         let mut matches = std::mem::take(&mut state.matches);
         matches.clear();
         let matches_built = open || focused;
-        if matches_built {
+        let mut filtered = matches_built && state.typed && !state.query.is_empty();
+        if filtered {
             state.collect_matches(ui, options, &mut matches);
         }
-        let last = matches.len().saturating_sub(1);
+        let count = if matches_built && !filtered {
+            options.len()
+        } else {
+            matches.len()
+        };
+        let last = count.saturating_sub(1);
         state.active = state.active.min(last);
 
         // Arrows and Enter are handled here: the input would move its caret on Up and Down.
@@ -327,7 +333,13 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
                     Key::Up | Key::Down if !open => (open, opened) = (true, true),
                     Key::Down => state.active = (state.active + 1).min(last),
                     Key::Up => state.active = state.active.saturating_sub(1),
-                    Key::Enter if open => chosen = matches.get(state.active).map(|m| m.0),
+                    Key::Enter if open => {
+                        chosen = if filtered {
+                            matches.get(state.active).map(|m| m.0)
+                        } else {
+                            (state.active < options.len()).then_some(state.active)
+                        };
+                    }
                     // Backspace with nothing typed removes the last chosen option.
                     Key::Backspace if state.query.is_empty() => {
                         if let Chosen::Many(values) = &mut value {
@@ -467,8 +479,9 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
 
         if open {
             // The text field can open the popup while it is being built.
-            if !matches_built {
+            if !matches_built && state.typed && !state.query.is_empty() {
                 state.collect_matches(ui, options, &mut matches);
+                filtered = true;
             }
             let (pointer, moved);
             (pointer, moved) = (ui.ctx.input.pointer, ui.ctx.input.pointer != state.pointer);
@@ -477,7 +490,15 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
                 Chosen::One(v) => options[i].0 == **v,
                 Chosen::Many(values) => values.contains(&options[i].0),
             };
-            let clicked = panel(ui, anchor, &matches, &mut state, moved, is_chosen);
+            let clicked = panel(
+                ui,
+                anchor,
+                filtered.then_some(matches.as_slice()),
+                options,
+                &mut state,
+                moved,
+                is_chosen,
+            );
             chosen = chosen.or(clicked);
         }
         if let Some(i) = chosen {
@@ -546,10 +567,11 @@ fn chip_of(ui: &mut Ui<'_>, label: Range<u32>, (height, font): (f32, f32)) -> bo
 }
 
 /// The matching options under the field. Returns the option clicked this frame.
-fn panel(
+fn panel<V, T: Display>(
     ui: &mut Ui<'_>,
     anchor: crate::Rect,
-    matches: &[(usize, Range<u32>)],
+    matches: Option<&[(usize, Range<u32>)]>,
+    options: &[(V, T)],
     state: &mut State,
     moved: bool,
     is_chosen: impl Fn(usize) -> bool,
@@ -557,6 +579,7 @@ fn panel(
     let t = ui.ctx.theme;
     let locale = ui.ctx.locale;
     let mut chosen = None;
+    let count = matches.map_or(options.len(), <[_]>::len);
     let style = ui.panel_style(0.0).gap(0).w(anchor.w).rounded(t.radius);
     // An option is a row tall, or its text's line if taller.
     let height = t.row_height.max(ui.line_height(t.font_size));
@@ -573,22 +596,24 @@ fn panel(
         }
         let area = Style::column().w_fill().max_h(LIST_MAX).p(PAD).gap(0);
         ui.scroll_area(area, |ui| {
-            if matches.is_empty() {
+            if count == 0 {
                 ui.open(Style::row().w_fill().py(12).center(), Content::Box);
                 ui.text(locale.no_results).text_sm().muted();
                 ui.ctx.tree.close();
             }
             let mut rows = ui.begin_culled(list.with("rows"), height);
-            for (n, (i, text)) in matches.iter().enumerate() {
+            for n in 0..count {
                 if !ui.culled_row(&mut rows, n == state.active) {
                     continue;
                 }
-                let row = ui.key(*i, |ui| {
-                    option(ui, text.clone(), is_chosen(*i), n == state.active)
-                });
+                let (i, text) = match matches {
+                    Some(matches) => matches[n].clone(),
+                    None => (n, ui.push_text(&options[n].1)),
+                };
+                let row = ui.key(i, |ui| option(ui, text, is_chosen(i), n == state.active));
                 ui.set_position(n);
                 if row.clicked {
-                    chosen = Some(*i);
+                    chosen = Some(i);
                 }
                 if row.hovered && moved {
                     state.active = n;
@@ -598,7 +623,7 @@ fn panel(
         });
     });
     ui.describe(overlay, node, accesskit::Role::ListBox);
-    ui.set_size(matches.len());
+    ui.set_size(count);
     chosen
 }
 
