@@ -1,6 +1,6 @@
 //! Sliders, tabs, progress bars and bitmaps.
 
-use cpui::{App, Bitmap, Context, Offscreen, Rect, Style, Theme, Ui};
+use cpui::{App, Bitmap, Context, Key, Offscreen, Rect, Style, Theme, Ui};
 
 #[derive(Default)]
 struct Controls {
@@ -79,6 +79,36 @@ fn tabs_select_the_clicked_label() {
     ctx.input.released = true;
     ctx.frame(&mut r, &mut app);
     assert_eq!((app.tab, app.tab_changes), (2, 1));
+}
+
+#[test]
+fn tabs_apply_navigation_keys_in_order_within_one_frame() {
+    for (keys, expected) in [
+        ([Key::Home, Key::Right], 1),
+        ([Key::Right, Key::Home], 0),
+        ([Key::End, Key::Left], 1),
+        ([Key::Left, Key::End], 2),
+    ] {
+        for split in [true, false] {
+            let (mut r, mut ctx, mut app) = setup(Controls {
+                tab: 1,
+                ..Controls::default()
+            });
+            // Tab once to the slider, then to the tabs.
+            for _ in 0..2 {
+                ctx.input.keys.push(Key::Tab);
+                ctx.frame(&mut r, &mut app);
+            }
+            for key in keys {
+                ctx.input.keys.push(key);
+                if split {
+                    ctx.frame(&mut r, &mut app);
+                }
+            }
+            ctx.frame(&mut r, &mut app);
+            assert_eq!(app.tab, expected, "keys {keys:?}, separate frames: {split}");
+        }
+    }
 }
 
 #[test]

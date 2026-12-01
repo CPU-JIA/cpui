@@ -962,21 +962,23 @@ impl<'a> Ui<'a> {
         focused && (self.ctx.input.keys.iter()).any(|k| matches!(k, Key::Space | Key::Enter))
     }
 
-    /// Moves among `len` (> 0) choices with arrow keys, stopping at the ends; no selection goes
-    /// to the first. Returns the choice and whether it changed.
+    /// Moves among `len` (> 0) choices in key order. Arrows stop at the ends and choose the first
+    /// item from no selection. When enabled, Home and End go to the first and last items.
     fn arrow_choice(
         &self,
         (back, forward): (Key, Key),
         mut current: Option<usize>,
         len: usize,
+        ends: bool,
     ) -> (Option<usize>, bool) {
         let mut changed = false;
         for &key in &self.ctx.input.keys {
-            let next = match current {
-                _ if key != back && key != forward => continue,
-                None => 0,
-                Some(i) if key == back => i.saturating_sub(1),
-                Some(i) => (i + 1).min(len - 1),
+            let next = match key {
+                Key::Home if ends => 0,
+                Key::End if ends => len - 1,
+                _ if key == back => current.unwrap_or(0).saturating_sub(1),
+                _ if key == forward => current.map_or(0, |i| (i + 1).min(len - 1)),
+                _ => continue,
             };
             changed |= Some(next) != current;
             current = Some(next);
