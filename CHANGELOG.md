@@ -14,6 +14,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- Searching large combobox lists is faster when labels start with ASCII text.
 - Closed, unfocused comboboxes take less time to redraw. (#50)
 
 ### Fixed

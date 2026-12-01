@@ -87,7 +87,18 @@ impl State {
             let text = &ui.ctx.strings[range.start as usize..range.end as usize];
             if !self.needle.is_empty() {
                 self.lower.clear();
-                self.lower.extend(text.chars().flat_map(char::to_lowercase));
+                if text.is_ascii() {
+                    self.lower.push_str(text);
+                    self.lower.make_ascii_lowercase();
+                } else {
+                    let prefix_len =
+                        text.as_bytes().iter().take_while(|byte| byte.is_ascii()).count();
+                    // The first non-ASCII byte begins a UTF-8 character.
+                    let (prefix, rest) = text.split_at(prefix_len);
+                    self.lower.push_str(prefix);
+                    self.lower.make_ascii_lowercase();
+                    self.lower.extend(rest.chars().flat_map(char::to_lowercase));
+                }
                 if !self.lower.contains(self.needle.as_str()) {
                     continue;
                 }
