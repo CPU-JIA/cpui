@@ -2,6 +2,9 @@
 
 mod common;
 
+use std::cell::Cell;
+use std::fmt;
+
 use common::Driver;
 use cpui::accesskit::Role;
 use cpui::{App, Key, Ui};
@@ -51,6 +54,62 @@ fn it_shows_the_placeholder_until_a_value_matches() {
     d.app.fruit = 3;
     d.frame();
     assert_eq!(d.first(Role::ComboBox).value(), Some("Banana"));
+}
+
+#[test]
+fn a_closed_unfocused_combobox_only_formats_the_selected_label() {
+    struct Label {
+        text: &'static str,
+        formats: Cell<usize>,
+    }
+
+    impl fmt::Display for Label {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            self.formats.set(self.formats.get() + 1);
+            f.write_str(self.text)
+        }
+    }
+
+    struct Picker {
+        value: u8,
+        options: [(u8, Label); 2],
+    }
+
+    impl App for Picker {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.combobox(&mut self.value, &self.options).w(200);
+        }
+    }
+
+    let mut d = Driver::new(Picker {
+        value: 1,
+        options: [(1, "Apple"), (2, "Pear")].map(|(id, text)| {
+            (
+                id,
+                Label {
+                    text,
+                    formats: Cell::new(0),
+                },
+            )
+        }),
+    });
+    let field = d.first(Role::ComboBox);
+    assert_eq!(
+        (field.value(), field.is_expanded()),
+        (Some("Apple"), Some(false))
+    );
+    assert_eq!(
+        d.app.options[1].1.formats.get(),
+        0,
+        "the closed field does not need Pear"
+    );
+
+    d.app.options[1].1.text = "Green pear";
+    d.click_node(&field);
+    d.frame();
+    let pear = d.node(Role::ListBoxOption, "Green pear");
+    d.click_node(&pear);
+    assert_eq!(d.app.value, 2);
 }
 
 #[test]

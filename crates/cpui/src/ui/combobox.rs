@@ -270,6 +270,16 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
             open = false;
         }
 
+        // The inner input can still take focus on a press or a long press in this pass.
+        let editing = focused
+            || (pressed && ui.ctx.hot == Some(input))
+            || ui.ctx.touch.long_press == Some(input);
+        let matching_options = if !open && !editing && matches!(width, Some(Sizing::Fixed(_))) {
+            &[]
+        } else {
+            options
+        };
+
         // Case-insensitive filter, once the user types.
         let mut matches = std::mem::take(&mut state.matches);
         matches.clear();
@@ -277,7 +287,7 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
         if state.typed {
             state.needle.extend(state.query.chars().flat_map(char::to_lowercase));
         }
-        for (i, (_, label)) in options.iter().enumerate() {
+        for (i, (_, label)) in matching_options.iter().enumerate() {
             let range = ui.push_text(label);
             let text = &ui.ctx.strings[range.start as usize..range.end as usize];
             if !state.needle.is_empty() {
