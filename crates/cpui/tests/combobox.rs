@@ -227,6 +227,56 @@ fn keys_the_list_takes_leave_the_typing_order_intact() {
 }
 
 #[test]
+fn han_queries_match_contiguous_text_in_mixed_labels() {
+    #[derive(Default)]
+    struct Picker(usize);
+
+    impl App for Picker {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.button("Other");
+            ui.combobox(
+                &mut self.0,
+                &[
+                    (1, "工具Kit"),
+                    (2, "工具CATALOG"),
+                    (3, "工Tool具"),
+                    (4, "Device工具Kit"),
+                ],
+            )
+            .w(200);
+        }
+    }
+
+    let mut d = Driver::new(Picker::default());
+    let field = d.first(Role::ComboBox);
+    d.click_node(&field);
+    d.frame();
+
+    let preedit = "gongju";
+    d.ctx.input.preedit = preedit.to_owned();
+    d.ctx.input.preedit_cursor = Some((preedit.len(), preedit.len()));
+    assert!(d.frame().ime);
+    assert_eq!(d.first(Role::ListBox).size_of_set(), Some(4));
+    d.ctx.input.preedit.clear();
+    d.ctx.input.preedit_cursor = None;
+
+    let labels = |d: &Driver<Picker>| -> Vec<_> {
+        d.nodes()
+            .into_iter()
+            .filter(|(_, node)| node.role() == Role::ListBoxOption)
+            .map(|(_, node)| node.label().unwrap().to_owned())
+            .collect()
+    };
+    d.type_text("工具");
+    assert_eq!(labels(&d), ["工具Kit", "工具CATALOG", "Device工具Kit"]);
+    d.type_text("kIT");
+    assert_eq!(labels(&d), ["工具Kit", "Device工具Kit"]);
+    d.key(Key::Down);
+    d.key(Key::Enter);
+    assert_eq!(d.app.0, 4);
+}
+
+#[test]
 fn arrows_move_through_the_matches_and_enter_chooses() {
     let mut d = Driver::new(Page::default());
     open(&mut d);

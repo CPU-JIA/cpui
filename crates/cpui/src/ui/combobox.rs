@@ -71,7 +71,12 @@ struct State {
 }
 
 impl State {
-    /// Collects option text for this pass, filtering by the typed query when present.
+    /// Whether the typed text filters the options.
+    fn filters(&self) -> bool {
+        self.typed && !self.query.is_empty()
+    }
+
+    /// Collects the options whose text contains the typed text, ignoring case.
     fn collect_matches<V, T: Display>(
         &mut self,
         ui: &mut Ui<'_>,
@@ -79,26 +84,18 @@ impl State {
         matches: &mut Vec<(usize, Range<u32>)>,
     ) {
         self.needle.clear();
-        if self.typed {
-            self.needle.extend(self.query.chars().flat_map(char::to_lowercase));
-        }
+        self.needle.extend(self.query.chars().flat_map(char::to_lowercase));
+        let han = han_anchor(&self.needle);
+        // Text of Han characters alone matches as it is.
+        let han_only = han.is_some_and(|han| han.len() == self.needle.len());
         for (i, (_, label)) in options.iter().enumerate() {
             let range = ui.push_text(label);
             let text = &ui.ctx.strings[range.start as usize..range.end as usize];
-            if !self.needle.is_empty() {
-                self.lower.clear();
-                if text.is_ascii() {
-                    self.lower.push_str(text);
-                    self.lower.make_ascii_lowercase();
-                } else {
-                    let prefix_len =
-                        text.as_bytes().iter().take_while(|byte| byte.is_ascii()).count();
-                    // The first non-ASCII byte begins a UTF-8 character.
-                    let (prefix, rest) = text.split_at(prefix_len);
-                    self.lower.push_str(prefix);
-                    self.lower.make_ascii_lowercase();
-                    self.lower.extend(rest.chars().flat_map(char::to_lowercase));
-                }
+            if han.is_some_and(|han| !text.contains(han)) {
+                continue;
+            }
+            if !han_only {
+                lowercase_into(&mut self.lower, text);
                 if !self.lower.contains(self.needle.as_str()) {
                     continue;
                 }
@@ -106,6 +103,35 @@ impl State {
             matches.push((i, range));
         }
     }
+}
+
+/// Writes `text` in lowercase to `out`, the leading ASCII in one step.
+fn lowercase_into(out: &mut String, text: &str) {
+    // Checking the whole text first is faster when it is all ASCII. The first non-ASCII byte
+    // begins a character.
+    let ascii = if text.is_ascii() {
+        text.len()
+    } else {
+        text.bytes().position(|b| !b.is_ascii()).unwrap_or(0)
+    };
+    let (head, rest) = text.split_at(ascii);
+    out.clear();
+    out.push_str(head);
+    out.make_ascii_lowercase();
+    out.extend(rest.chars().flat_map(char::to_lowercase));
+}
+
+fn is_han(ch: char) -> bool {
+    ('\u{4e00}'..='\u{9fff}').contains(&ch)
+}
+
+/// The first run of CJK Unified Ideographs in `needle`. Lowercasing keeps these characters and
+/// makes none from others, so text whose lowercase contains the run contains it as it is.
+fn han_anchor(needle: &str) -> Option<&str> {
+    let mut chars = needle.char_indices();
+    let (start, _) = chars.find(|&(_, ch)| is_han(ch))?;
+    let end = chars.find(|&(_, ch)| !is_han(ch)).map_or(needle.len(), |(at, _)| at);
+    Some(&needle[start..end])
 }
 
 impl<'a> Ui<'a> {
@@ -311,7 +337,7 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
         let mut matches = std::mem::take(&mut state.matches);
         matches.clear();
         let matches_built = open || focused;
-        let mut filtered = matches_built && state.typed && !state.query.is_empty();
+        let mut filtered = matches_built && state.filters();
         if filtered {
             state.collect_matches(ui, options, &mut matches);
         }
@@ -479,7 +505,7 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
 
         if open {
             // The text field can open the popup while it is being built.
-            if !matches_built && state.typed && !state.query.is_empty() {
+            if !matches_built && state.filters() {
                 state.collect_matches(ui, options, &mut matches);
                 filtered = true;
             }
@@ -566,7 +592,8 @@ fn chip_of(ui: &mut Ui<'_>, label: Range<u32>, (height, font): (f32, f32)) -> bo
     response.clicked && !disabled
 }
 
-/// The matching options under the field. Returns the option clicked this frame.
+/// The options under the field: `matches` when the typed text filters them, else all of
+/// `options`. Returns the option clicked this frame.
 fn panel<V, T: Display>(
     ui: &mut Ui<'_>,
     anchor: crate::Rect,
@@ -647,3 +674,6 @@ fn option(ui: &mut Ui<'_>, text: Range<u32>, selected: bool, active: bool) -> Re
     (access.label, access.selected) = (text, Some(selected));
     response
 }
+
+#[cfg(test)]
+mod tests;
