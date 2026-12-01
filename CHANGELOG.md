@@ -14,8 +14,10 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
-- Closed, unfocused comboboxes take less time to redraw. (#50)
 - Comboboxes search large option lists faster for queries containing Han characters. (#60)
+- Opening large combobox lists is faster when the search field is empty. (#59)
+- Searching large combobox lists is faster when labels start with ASCII text. (#58)
+- Closed, unfocused comboboxes take less time to redraw. (#50)
 
 ### Fixed
 
