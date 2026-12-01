@@ -32,14 +32,14 @@ impl App for Page {
     }
 }
 
-fn options(d: &Driver<Page>) -> Vec<String> {
+fn options(d: &Driver<impl App>) -> Vec<String> {
     (d.nodes().into_iter())
         .filter(|(_, n)| n.role() == Role::ListBoxOption)
         .map(|(_, n)| n.label().unwrap().to_owned())
         .collect()
 }
 
-fn open(d: &mut Driver<Page>) {
+fn open(d: &mut Driver<impl App>) {
     let trigger = d.first(Role::ComboBox);
     d.click_node(&trigger);
     d.frame();
@@ -155,6 +155,60 @@ fn typing_filters_the_options_ignoring_case() {
         (0, 0),
         "filtering does not change the value"
     );
+}
+
+#[test]
+fn composing_does_not_filter_until_mixed_text_is_committed() {
+    #[derive(Default)]
+    struct Picker {
+        selected: u8,
+    }
+
+    impl App for Picker {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.button("Other");
+            ui.combobox(
+                &mut self.selected,
+                &[
+                    (1, "工具Tool"),
+                    (2, "Tool软件Kit"),
+                    (3, "TOOL软件下载"),
+                    (4, "tool"),
+                ],
+            );
+        }
+    }
+
+    let mut d = Driver::new(Picker::default());
+    open(&mut d);
+    d.type_text("tOOL");
+    d.frame();
+    assert_eq!(
+        options(&d),
+        ["工具Tool", "Tool软件Kit", "TOOL软件下载", "tool"]
+    );
+
+    let preedit = "ruanjian";
+    d.ctx.input.preedit = preedit.to_owned();
+    d.ctx.input.preedit_cursor = Some((preedit.len(), preedit.len()));
+    assert!(d.frame().ime);
+    assert_eq!(d.first(Role::ComboBox).value(), Some("tOOL"));
+    assert_eq!(
+        options(&d),
+        ["工具Tool", "Tool软件Kit", "TOOL软件下载", "tool"]
+    );
+
+    d.ctx.input.preedit.clear();
+    d.ctx.input.preedit_cursor = None;
+    d.type_text("软件");
+    d.frame();
+    assert_eq!(options(&d), ["Tool软件Kit", "TOOL软件下载"]);
+
+    d.type_text("kIT");
+    d.frame();
+    assert_eq!(options(&d), ["Tool软件Kit"]);
+    d.key(Key::Enter);
+    assert_eq!(d.app.selected, 2);
 }
 
 #[test]
