@@ -82,10 +82,15 @@ impl State {
         if self.typed {
             self.needle.extend(self.query.chars().flat_map(char::to_lowercase));
         }
+        let han = han_anchor(&self.needle);
+        let han_only = han.is_some_and(|han| han.len() == self.needle.len());
         for (i, (_, label)) in options.iter().enumerate() {
             let range = ui.push_text(label);
             let text = &ui.ctx.strings[range.start as usize..range.end as usize];
-            if !self.needle.is_empty() {
+            if han.is_some_and(|han| !text.contains(han)) {
+                continue;
+            }
+            if !han_only && !self.needle.is_empty() {
                 self.lower.clear();
                 self.lower.extend(text.chars().flat_map(char::to_lowercase));
                 if !self.lower.contains(self.needle.as_str()) {
@@ -95,6 +100,19 @@ impl State {
             matches.push((i, range));
         }
     }
+}
+
+fn is_han(ch: char) -> bool {
+    ('\u{4e00}'..='\u{9fff}').contains(&ch)
+}
+
+/// A run of CJK Unified Ideographs appears verbatim before and after lowercasing: no lowercase
+/// mapping changes these code points or introduces them from other characters.
+fn han_anchor(needle: &str) -> Option<&str> {
+    let mut chars = needle.char_indices();
+    let (start, _) = chars.find(|&(_, ch)| is_han(ch))?;
+    let end = chars.find(|&(_, ch)| !is_han(ch)).map_or(needle.len(), |(at, _)| at);
+    Some(&needle[start..end])
 }
 
 impl<'a> Ui<'a> {
@@ -611,3 +629,6 @@ fn option(ui: &mut Ui<'_>, text: Range<u32>, selected: bool, active: bool) -> Re
     (access.label, access.selected) = (text, Some(selected));
     response
 }
+
+#[cfg(test)]
+mod tests;
