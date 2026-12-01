@@ -2,29 +2,19 @@
 
 All notable changes to CPUI are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The [versioning policy](https://cpui.io/guides/versioning/) defines breaking changes and how APIs are deprecated.
 
-## [Unreleased]
+## [0.1.2] - 2026-11-30
+
+Visual caret movement in right-to-left text, CJK punctuation that follows the text around it, less copying per frame on Windows and Wayland, and fixes for windows that stayed hidden on Windows, crashes, quitting on macOS, non-Latin keyboard layouts and input methods.
 
 ### Added
 
-- `Frame::text_in`, `Frame::measure_in` and `Frame::advances_in` lay out part of a text with its punctuation decided from all of it (#43).
-
-### Changed
-
-- Text is shaped word by word from a cache, so long text measures faster, and kerning no longer applies across spaces (#43).
-- On Windows and Wayland, a frame now hands only the areas it changed to the system instead of the whole window, and in browsers each changed area is sent on its own (#49).
-
-### Fixed
-
-- Punctuation such as `—` and `“ ”` now takes the font of the CJK text around it, whether or not the line also has Latin letters (#43).
-- Screen readers and other assistive tools can now set a number input to a number, not only to text (#46).
-
-## [0.1.2] - 2026-11-30
-
-Visual caret movement in right-to-left text, and fixes for windows that stayed hidden on Windows, crashes, quitting on macOS, non-Latin keyboard layouts and input methods.
+- `Frame::text_in`, `Frame::measure_in` and `Frame::advances_in` lay out part of a text with its punctuation decided from all of it. (#43)
 
 ### Changed
 
 - Left and Right move the caret in visual order in right-to-left and mixed text, by character and by word, and reach every position. (#32, #38, #39)
+- Text is shaped word by word from a cache, so long text measures faster, and kerning no longer applies across spaces. (#43)
+- On Windows and Wayland, a frame now hands only the areas it changed to the system instead of the whole window, and in browsers each changed area is sent on its own. (#49)
 
 ### Fixed
 
@@ -45,6 +35,8 @@ Visual caret movement in right-to-left text, and fixes for windows that stayed h
 - Calendars leave cells before year 1 and after year 9999 blank. (#30)
 - On the web, clicks land on the control under the pointer when the browser emulates a device. (#28)
 - On Linux, file dialog results no longer reach another window after the one that opened the dialog closed. (#33)
+- Punctuation such as `—` and `“ ”` now takes the font of the CJK text around it, whether or not the line also has Latin letters. (#43)
+- Screen readers and other assistive tools can now set a number input to a number, not only to text. (#46)
 
 ## [0.1.1] - 2026-11-29
 
@@ -165,7 +157,6 @@ The first release.
 
 - Guides in English and Chinese, published at [cpui.io](https://cpui.io), and a runnable example for every public item.
 
-[Unreleased]: https://github.com/DEEIX-AI/cpui/compare/v0.1.2...HEAD
 [0.1.2]: https://github.com/DEEIX-AI/cpui/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/DEEIX-AI/cpui/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/DEEIX-AI/cpui/releases/tag/v0.1.0
