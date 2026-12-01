@@ -320,10 +320,22 @@ fn several_options_are_chosen_and_removed() {
     assert_eq!(d.app.changes, 6);
 }
 
+struct NumberedLabel {
+    number: usize,
+    formats: Cell<usize>,
+}
+
+impl fmt::Display for NumberedLabel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.formats.set(self.formats.get() + 1);
+        write!(f, "Option {}", self.number)
+    }
+}
+
 /// A combobox of a thousand options.
 struct Thousand {
     value: usize,
-    options: Vec<(usize, String)>,
+    options: Vec<(usize, NumberedLabel)>,
 }
 
 impl App for Thousand {
@@ -334,12 +346,30 @@ impl App for Thousand {
 }
 
 #[test]
-fn a_long_list_builds_the_options_near_view_and_follows_the_keyboard() {
-    let options = (0..1000).map(|i| (i, format!("Option {i}"))).collect();
+fn a_long_list_builds_and_formats_the_options_near_view_and_follows_the_keyboard() {
+    let options = (0..1000)
+        .map(|i| {
+            (
+                i,
+                NumberedLabel {
+                    number: i,
+                    formats: Cell::new(0),
+                },
+            )
+        })
+        .collect();
     let mut d = Driver::new(Thousand { value: 0, options });
     let trigger = d.first(Role::ComboBox);
     d.click_node(&trigger);
     d.frame();
+    assert_eq!(d.first(Role::ListBox).size_of_set(), Some(1000));
+    for (_, label) in &d.app.options {
+        label.formats.set(0);
+    }
+    d.frame();
+    let formats: usize = d.app.options.iter().map(|(_, label)| label.formats.get()).sum();
+    assert!(formats < 60, "formatted {formats} labels");
+
     let built = |d: &Driver<Thousand>| {
         let nodes = d.nodes().into_iter();
         nodes.filter(|(_, n)| n.role() == Role::ListBoxOption).count()
@@ -349,6 +379,29 @@ fn a_long_list_builds_the_options_near_view_and_follows_the_keyboard() {
         d.key(Key::Down);
     }
     assert!(built(&d) < 60);
+    assert_eq!(
+        d.node(Role::ListBoxOption, "Option 100").position_in_set(),
+        Some(100)
+    );
+    d.key(Key::Enter);
+    assert_eq!(d.app.value, 100);
+
+    // Opening with a selection further down and then clearing a query both restore all rows.
+    d.key(Key::Down);
+    assert_eq!(
+        d.node(Role::ListBoxOption, "Option 100").is_selected(),
+        Some(true)
+    );
+    d.type_text("999");
+    d.frame();
+    assert_eq!(d.first(Role::ListBox).size_of_set(), Some(1));
+    for _ in 0..3 {
+        d.key(Key::Backspace);
+    }
+    assert_eq!(d.first(Role::ListBox).size_of_set(), Some(1000));
+    d.app.options.clear();
+    d.frame();
+    assert_eq!(d.first(Role::ListBox).size_of_set(), Some(0));
     d.key(Key::Enter);
     assert_eq!(d.app.value, 100);
 }
