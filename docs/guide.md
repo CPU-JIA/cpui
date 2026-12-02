@@ -466,6 +466,8 @@ are drawn.
   `ui.clear_badge()` removes it. Both can be called every frame, as with `if waiting { … }`: an
   unchanged badge or request costs nothing. The web and mobile ignore all three, and Linux the
   badge.
+- System notifications come from the optional `cpui-notify` crate; see
+  [Notifications](notifications.md).
 - `Options::integrated_title_bar(true)` extends the content into the title bar on macOS, which
   then shows only the window buttons. Keep a bar of your own clear of them with
   `ui.title_bar_insets()`, and give it `.drag_window()`: dragging its empty space moves the
