@@ -287,7 +287,8 @@ determine its size along the scrolling direction, so set one of the following:
 - `max_h(240)`: a maximum. The container is as tall as its content up to the maximum, and
   scrolls beyond it. Popups use this to stay inside the window.
 
-Without any of these, it takes no space along the scrolling direction.
+Without any of these, it shrinks to its padding along the scrolling direction. A container with
+`.overflow_hidden()` is sized the same way along its direction: a column in height, a row in width.
 
 ```rust
 use cpui::Ui;
@@ -384,14 +385,10 @@ Containers also set their own appearance:
 | `.shadow(blur, offset, color)`, `.shadow_sm()`, `.shadow_md()`, `.shadow_lg()` | Shadow; the named sizes use the theme's shadow color |
 | `.ring(width, color)` | A ring outside the border, used as a focus ring |
 | `.opacity(0–1)` | Opacity of the container and everything inside it |
-| `.overflow_hidden()` | Clips children that extend beyond the container's bounds |
+| `.overflow_hidden()` | Clips children that extend beyond the container's bounds. Along its direction, it is then sized like a [scroll container](#6-scrolling) |
 | `.disabled(true)` | Disables every widget inside |
 | `.when(condition, \|c\| …)`, `.when_some(option, \|c, v\| …)` | Applies settings only when a condition holds |
 | `.hover(\|s\| …)`, `.active(\|s\| …)`, `.focus_within(\|s\| …)` | The appearance while hovered, while pressed, or while a control inside has focus; see below |
-
-`.overflow_hidden()` affects the height of a column and the width of a row. An otherwise unconstrained
-clipping container shrinks to its padding along that axis. Set a size, let the parent
-allocate space, or set a maximum such as `.max_h(240)` so a column fits content up to that height.
 
 ### Interaction states
 
@@ -504,7 +501,7 @@ top level of the window.
 | Symptom | Cause and fix |
 |---|---|
 | `w_fill()` does not widen | The parent fits its content, so it has no remaining space. Give the parent `w_fill()` or a fixed width as well |
-| A scroll container takes no space | Its content does not determine its size along the scrolling direction. Use `h_fill()`, a fixed height or `max_h()` |
+| A scroll container, or a container with `.overflow_hidden()`, takes no space | Its content does not determine its size along its direction. Use `h_fill()`, a fixed height or `max_h()` on a column, and `w_fill()`, a fixed width or `max_w()` on a row |
 | Focus jumps to a neighboring list item | The list grows, shrinks or reorders, and its items have no keys. Wrap each item in `ui.key` |
 | Text does not wrap | Its container has no width limit, or the text is in a `ui.list` or table row. Give the container a width |
 | A child of a row is not as tall as the row | Rows center their children. Set `.items_stretch()` on the row |
