@@ -45,7 +45,8 @@ impl GlyphCache {
             plain.push(glyph);
         }
         let slot = slot?;
-        let optical = self.fonts.face(slot)?.optical_size(size);
+        self.fonts.face(slot)?;
+        let optical = self.optical(slot, size);
         let key = (slot, optical, Box::<str>::from(run));
         if let Some(found) = self.ligated[0].get(&key) {
             return found.clone();

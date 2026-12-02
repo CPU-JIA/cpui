@@ -85,6 +85,8 @@ pub(crate) struct GlyphCache {
     pub(crate) blanks: FastMap<(u8, u16, i16), Blank>,
     /// Runs shaped with ligatures, in generations as `sequences`.
     ligated: [ligature::Cache; 2],
+    /// (slot, size × 4) to the optical-size coordinate, for faces with that axis.
+    opticals: FastMap<(u8, u32), i16>,
 }
 
 /// A number no font system has had, for [`GlyphCache::revision`].
@@ -98,6 +100,9 @@ const METRICS_ENTRIES: usize = 64;
 
 /// Maximum emoji sequences per generation.
 const SEQUENCE_ENTRIES: usize = 1024;
+
+/// Maximum cached optical-size coordinates; cleared when full.
+const OPTICAL_ENTRIES: usize = 256;
 
 type SequenceCache = FastMap<Box<str>, (i16, Option<Rc<Shaped>>)>;
 
@@ -156,6 +161,7 @@ impl GlyphCache {
             metrics: RefCell::default(),
             blanks: FastMap::default(),
             ligated: Default::default(),
+            opticals: FastMap::default(),
         }
     }
 
@@ -178,7 +184,8 @@ impl GlyphCache {
     /// [`sequence::presents_as_emoji`]), there is no emoji font or it lacks the first character.
     /// Without a composed glyph the result has several glyphs side by side.
     pub(crate) fn shaped(&mut self, size: f32, unit: &str) -> Option<Rc<Shaped>> {
-        let optical = self.fonts.emoji_face().map_or(0, |(_, face)| face.optical_size(size));
+        let emoji = self.fonts.emoji_face().map(|(slot, _)| slot);
+        let optical = emoji.map_or(0, |slot| self.optical(slot, size));
         if let Some((_, found)) = self.sequences[0].get(unit).filter(|(at, _)| *at == optical) {
             return found.clone();
         }
@@ -525,6 +532,19 @@ impl GlyphCache {
         }
     }
 
+    /// The optical-size coordinate of the face in `slot` at `size` logical pixels, cached; 0
+    /// without that axis.
+    pub(crate) fn optical(&mut self, slot: u8, size: f32) -> i16 {
+        let Some(face) = self.fonts.face(slot).filter(|face| face.has_optical_size()) else {
+            return 0;
+        };
+        let key = (slot, crate::text::quantize(size).0);
+        if self.opticals.len() >= OPTICAL_ENTRIES && !self.opticals.contains_key(&key) {
+            self.opticals.clear();
+        }
+        *self.opticals.entry(key).or_insert_with(|| face.optical_size(size))
+    }
+
     /// Returns the cached glyph, rasterizing if needed; `None` if it has no visible pixels.
     ///
     /// `size_px` is in physical pixels and `optical_size` in logical pixels. Monochrome coverage
@@ -536,9 +556,9 @@ impl GlyphCache {
         optical_size: f32,
         gamma: &[u8; 256],
     ) -> Option<&Glyph> {
+        let optical = self.optical(key.slot, optical_size);
         let (fonts, scaler, hinting) = (&self.fonts, &mut self.scaler, self.hinting);
         let face = fonts.face(key.slot)?;
-        let optical = face.optical_size(optical_size);
         // Empty glyphs still occupy an entry.
         let cost = |g: &Glyph| g.data.len() + std::mem::size_of::<((GlyphKey, i16), Glyph)>();
         // Failures are cached as empty to avoid retrying every frame.

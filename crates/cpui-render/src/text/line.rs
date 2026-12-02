@@ -896,6 +896,7 @@ impl GlyphCache {
                 None => (*slot, step.max(0) as u8),
             }
         };
+        let optical = self.optical(slot, placement.size);
         let Some(face) = self.fonts.face(slot) else {
             return;
         };
@@ -912,7 +913,7 @@ impl GlyphCache {
             slot,
             script: *script,
             ligatures,
-            optical: face.optical_size(size),
+            optical,
         };
         let wider = size * widening(widen);
         if rtl

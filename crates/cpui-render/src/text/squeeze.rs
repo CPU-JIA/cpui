@@ -110,10 +110,10 @@ impl GlyphCache {
     }
 
     fn blank(&mut self, slot: u8, glyph: u16, size: f32) -> Blank {
+        let optical = self.optical(slot, size);
         let Some(face) = self.fonts.face(slot) else {
             return Blank::Neither;
         };
-        let optical = face.optical_size(size);
         let key = (slot, glyph, optical);
         if let Some(&found) = self.blanks.get(&key) {
             return found;

@@ -26,7 +26,9 @@ pub(crate) struct Face {
     key: CacheKey,
     /// Normalized variation coordinates: those of a named instance, else `wght` pinned to 400
     /// plus the requested shift (some fonts default lower). Empty for static fonts, for system
-    /// outlines that are not a named instance, and for faces opened without a pinned weight.
+    /// outlines that are not a named instance, and for faces opened without a pinned weight,
+    /// unless the face has an optical-size axis: then one per axis, that one set per size by
+    /// [`Self::coords_at`].
     pub(crate) coords: Vec<i16>,
     /// The optical-size axis of a face whose outlines swash can read.
     optical_axis: Option<(VariationsProxy, usize)>,
@@ -46,6 +48,11 @@ impl Face {
             offset: self.offset,
             key: self.key,
         }
+    }
+
+    /// Whether the face has an optical-size axis for [`Self::optical_size`] to set.
+    pub(crate) fn has_optical_size(&self) -> bool {
+        self.optical_axis.is_some()
     }
 
     /// Returns the normalized optical-size coordinate for a logical font size.
