@@ -50,6 +50,7 @@ mod sheet;
 mod skeleton;
 mod sorting;
 mod states;
+mod stick_to_end;
 mod table_selection;
 mod theme;
 mod toggle;

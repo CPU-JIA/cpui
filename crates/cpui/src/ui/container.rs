@@ -40,6 +40,8 @@ pub struct Container<'u, 'a> {
     hover: Look,
     active: Look,
     focus: Look,
+    /// A scroll area keeps to its end while there.
+    stick_to_end: bool,
     drag_window: bool,
     placed: bool,
 }
@@ -75,6 +77,7 @@ impl<'u, 'a> Container<'u, 'a> {
             hover: Look::default(),
             active: Look::default(),
             focus: Look::default(),
+            stick_to_end: false,
             drag_window: false,
             placed: false,
         }
@@ -404,6 +407,28 @@ impl<'u, 'a> Container<'u, 'a> {
         self
     }
 
+    /// Keeps a scroll area at its end while it is there: the bottom, or the right of a horizontal
+    /// area. Content added at the end stays in view, as in a chat or a log, until the user
+    /// scrolls away, and follows again once they scroll back. The area starts at its end. Other
+    /// containers ignore it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let lines = vec!["Build started", "Compiling cpui", "Finished"];
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.scroll().w_fill().h(160).stick_to_end().children(|ui| {
+    ///     for line in &lines {
+    ///         ui.text(line);
+    ///     }
+    /// });
+    /// # });
+    /// ```
+    pub fn stick_to_end(mut self) -> Self {
+        self.stick_to_end = true;
+        self
+    }
+
     /// Makes the container work as a title bar: dragging its empty space moves the window, and a
     /// double click there does what it does on the title bar, such as zoom or maximize. The
     /// widgets inside keep their clicks. Disabled, it does neither; a scroll area or an overlay
@@ -619,6 +644,9 @@ impl<'u, 'a> Container<'u, 'a> {
             }
             Mode::Scroll => {
                 let id = ui.peek_id(Kind::Scroll);
+                if self.stick_to_end {
+                    ui.ctx.sticky.push(id);
+                }
                 let response = ui.respond(id);
                 (ui.scroll_area(self.style, f), response)
             }
