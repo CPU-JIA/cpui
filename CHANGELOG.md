@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Ui::focus_window` brings a window to the front, `Ui::request_attention` asks for the user's attention with a bouncing Dock icon or a flashing taskbar button, and `Ui::set_badge` shows a count on the application's icon. (#77)
 - `Ui::rich_text` lays out one paragraph of bold, italic, inline code, colored text, links and tags that wraps, selects and copies as one text, with links and tags reachable by keyboard and screen readers and reporting the key they were given when clicked. (#76)
 - `.stick_to_end()` keeps a scroll area or list at its end while it is there, so new lines stay in view as in a chat or a log, and `Ui::is_scrolled_to_end` and `Ui::scroll_to_end` read and set that. (#75)
 - `Options::integrated_title_bar` extends the content of a macOS window into its title bar, `Ui::title_bar_insets` keeps controls clear of the window buttons, and `drag_window` on a container moves the window by its empty space. (#71)
@@ -20,6 +21,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- Setting the same window title again, as a frame may, no longer allocates or sets it on the window again. (#77)
 - Comboboxes search large option lists faster for queries containing Han characters. (#60)
 - Opening large combobox lists is faster when the search field is empty. (#59)
 - Searching large combobox lists is faster when labels start with ASCII text. (#58)
