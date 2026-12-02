@@ -370,6 +370,10 @@ Containers also set their own appearance:
 | `.when(condition, \|c\| …)`, `.when_some(option, \|c, v\| …)` | Applies settings only when a condition holds |
 | `.hover(\|s\| …)`, `.active(\|s\| …)`, `.focus_within(\|s\| …)` | The appearance while hovered, while pressed, or while a control inside has focus; see below |
 
+`.overflow_hidden()` affects the height of a column and the width of a row. An otherwise unconstrained
+clipping container shrinks to its padding along that axis. Set a size, let the parent
+allocate space, or set a maximum such as `.max_h(240)` so a column fits content up to that height.
+
 ### Interaction states
 
 A container can change its appearance while the pointer is over it, while it is pressed, or
