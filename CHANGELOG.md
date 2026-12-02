@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Ui::custom_area` declares an area drawn in `App::paint` that can take keyboard focus, keys and input method text, and `Ui::set_ime_caret` opens the candidate window at its caret. (#70)
 - `Ui::font_system` measures text and places carets during layout with the fonts the window draws with, `Ui::scale_factor` gives the display scale before drawing, and `cpui` exports `FontSystem`, `TextDirection` and `TextCluster`. (#67)
 - `clicks()` on a widget or its `Response` returns how many clicks in a row this frame's click completes, so custom widgets can tell single, double and triple clicks apart. (#66)
 - `Ui::animate_with` gives a transition its own duration and curve, set with `Motion` and `Easing`, including cubic Bézier curves. (#57)
@@ -23,6 +24,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- A disabled widget whose only accessible description comes from its `aria_*` settings is reported to assistive technology as disabled. (#70)
 - Several requests from assistive technology before the same frame each apply to their own control, in the order they arrived, instead of one replacing another or stepping the wrong slider. (#61)
 - Keys and text that arrive before the same frame take effect in the order they were typed, so Backspace no longer removes a later character, text typed after Tab goes to the next field, and text typed after Enter follows what Enter did. (#53)
 - Pressing an arrow key right after Home or End on tabs no longer lands on the wrong tab. (#52)
