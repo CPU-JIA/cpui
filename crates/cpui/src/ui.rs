@@ -27,6 +27,7 @@ mod popup;
 mod popup_button;
 mod radio;
 mod resizable;
+mod rich_text;
 mod scroll;
 mod select;
 mod sidebar;
@@ -47,7 +48,7 @@ pub use accordion::{Accordion, AccordionItem, AccordionUi};
 pub use avatar::{Avatar, AvatarGroup};
 pub use button::{Button, ButtonVariant};
 pub use calendar::{Calendar, CalendarRange, DatePicker, DateRangePicker};
-pub use canvas::{Canvas, Ime};
+pub use canvas::{Canvas, CustomArea, Ime};
 pub use checkbox::Checkbox;
 pub use collapsible::Collapsible;
 pub use color_picker::ColorPicker;
@@ -68,6 +69,7 @@ pub use painter::{CustomOptions, Painter};
 pub use popup::{AlertDialog, ContextMenu, Dialog, Drawer, DropdownMenu, Popover, Sheet};
 pub use radio::Radio;
 pub use resizable::{Resizable, ResizableSecond};
+pub use rich_text::{RichText, RichTextUi, TextRun};
 pub use select::Select;
 pub use sidebar::SidebarItem;
 pub use slider::{Progress, RangeSlider, Slider};
@@ -86,7 +88,7 @@ use std::fmt::{Display, Write as _};
 use std::hash::Hash;
 use std::ops::Range;
 
-use cpui_render::{Color, Font, FontSystem, Renderer};
+use cpui_render::{Color, Font, FontSystem, Rect, Renderer};
 
 use accesskit::Role;
 
@@ -632,7 +634,7 @@ impl<'a> Ui<'a> {
         self.ctx.input.file_hover
     }
 
-    /// Sets the window title.
+    /// Sets the window title. Setting the same title again, as every frame may, costs nothing.
     ///
     /// # Examples
     ///
@@ -643,7 +645,7 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn set_title(&mut self, title: impl Display) {
-        self.ctx.title = Some(title.to_string());
+        self.ctx.title.set(title);
     }
 
     /// Returns the window content size in logical pixels.
@@ -1147,8 +1149,9 @@ impl<'a> Ui<'a> {
             && self.ctx.input.keys.contains(&key)
     }
 
-    /// The text the canvas of `response` receives: typed, pasted and composed with an input
-    /// method. `None` unless it [takes text](Canvas::ime) and has focus.
+    /// The text the canvas or custom area of `response` receives: typed, pasted and composed
+    /// with an input method. `None` unless it takes text, with [`Canvas::ime`] or
+    /// [`custom_area`](Self::custom_area), and has focus.
     ///
     /// # Examples
     ///
@@ -1167,6 +1170,31 @@ impl<'a> Ui<'a> {
         (response.focused && target.id == response.id).then_some(Ime {
             input: &self.ctx.input,
         })
+    }
+
+    /// Tells the input method where the caret of the canvas or custom area of `response` is, in
+    /// its own coordinates: the candidate window opens next to `rect` without covering it.
+    /// Without it, candidates open at the whole widget. Does nothing unless the widget
+    /// [takes text](Self::ime_on) this frame.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Rect, Sizing};
+    /// # cpui::doctest::show(move |ui| {
+    /// let editor = ui.custom_area(0, Sizing::FILL, 24).ime().response();
+    /// if ui.ime_on(&editor).is_some() {
+    ///     ui.set_ime_caret(&editor, Rect::new(40.0, 2.0, 1.0, 20.0));
+    /// }
+    /// # });
+    /// ```
+    pub fn set_ime_caret(&mut self, response: &Response, rect: Rect) {
+        if let Some(target) = &mut self.ctx.ime
+            && response.focused
+            && target.id == response.id
+        {
+            target.caret = rect;
+        }
     }
 
     /// This frame's input: the pointer, the keys pressed, whether Shift is held.
