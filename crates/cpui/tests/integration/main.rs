@@ -44,6 +44,7 @@ mod popups;
 mod radio_group;
 mod requests;
 mod resizable;
+mod rich_text;
 mod select;
 mod selection;
 mod sheet;
