@@ -86,7 +86,7 @@ use std::fmt::{Display, Write as _};
 use std::hash::Hash;
 use std::ops::Range;
 
-use cpui_render::{Color, Font, Renderer};
+use cpui_render::{Color, Font, FontSystem, Renderer};
 
 use accesskit::Role;
 
@@ -658,6 +658,49 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn window_size(&self) -> (f32, f32) {
         self.renderer.logical_size()
+    }
+
+    /// Returns the display's scale: physical pixels per logical pixel, as [`Frame::scale`] gives
+    /// while drawing. During layout it tells the size in pixels to prepare an image at, such as
+    /// a diagram rendered in the background. It changes when the window moves to another
+    /// display, which brings a new frame.
+    ///
+    /// [`Frame::scale`]: crate::Frame::scale
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let (w, h) = (240.0, 160.0);
+    /// let scale = ui.scale_factor();
+    /// let pixels = ((w * scale).round() as u32, (h * scale).round() as u32);
+    /// # let _ = pixels;
+    /// # });
+    /// ```
+    pub fn scale_factor(&self) -> f32 {
+        self.renderer.scale()
+    }
+
+    /// Returns the fonts the window draws with, to measure text, place carets and read font
+    /// metrics during layout: the results equal those of the [`Frame`](crate::Frame) that draws,
+    /// so text laid out here can be drawn by [`Ui::custom`] or a canvas. The fonts are shared
+    /// with CPUI, and [`FontSystem::revision`] changes when they do, so measurements can be kept
+    /// until then.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Font, TextDirection};
+    /// # cpui::doctest::show(move |ui| {
+    /// let font = Font::ui(14.0);
+    /// let fonts = ui.font_system();
+    /// let width = fonts.measure(font, "Hello");
+    /// let index = fonts.index_at(font, "Hello", TextDirection::Ltr, width / 2.0);
+    /// assert!(width > 0.0 && index <= "Hello".len());
+    /// # });
+    /// ```
+    pub fn font_system(&self) -> &FontSystem {
+        self.renderer.font_system()
     }
 
     /// Returns the time since the interface started, as of this frame. A clock for animations
