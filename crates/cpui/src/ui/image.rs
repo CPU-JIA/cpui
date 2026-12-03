@@ -9,6 +9,9 @@ use crate::style::{Sizing, Style};
 
 /// A bitmap of non-premultiplied RGBA pixels in rows. Clones share the data.
 ///
+/// Each bitmap made counts as a new image and is drawn again, so keep one across frames and make
+/// another only when its pixels change.
+///
 /// `Bitmap::from_png` and `Bitmap::from_jpeg` need the `png` and `jpeg` features. Decode other
 /// formats yourself and use [`Bitmap::from_rgba`].
 ///
@@ -186,7 +189,7 @@ impl Bitmap {
         &self.rgba
     }
 
-    /// Shared by clones, even when a new bitmap reuses an old pixel allocation.
+    /// Tells images apart: shared by clones, and new for each bitmap made, even from reused pixels.
     pub(crate) fn key(&self) -> u64 {
         self.key
     }
