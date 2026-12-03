@@ -462,3 +462,85 @@ fn layered_fill_matches_filling_then_drawing_each_rect() {
     }
     canvas(&mut [], 0, 4).fill_layered(0x123456, &rects);
 }
+
+/// The per-pixel loop the optimized `shadow` replaced, kept as the oracle.
+fn shadow_reference(
+    px: &mut [u32],
+    w: usize,
+    h: usize,
+    area: IRect,
+    radius: f32,
+    blur: f32,
+    color: u32,
+    clip: IRect,
+    covered: Option<Covered>,
+) {
+    let mut c = canvas(px, w, h);
+    let spread = pixel(blur.ceil());
+    let outer = IRect {
+        x0: area.x0 - spread,
+        y0: area.y0 - spread,
+        x1: area.x1 + spread,
+        y1: area.y1 + spread,
+    };
+    let Some(v) = c.visible(outer, clip) else {
+        return;
+    };
+    let r = radius.min(area.max_radius()).max(0.0);
+    let alpha = ((color >> 24) & 0xff) as f32;
+    for y in v.y0..v.y1 {
+        let py = y as f32 + 0.5;
+        for (start, end) in uncovered(v, covered, y) {
+            for (i, p) in c.span(y, start, end).iter_mut().enumerate() {
+                let d = rounded_distance(area, r, (start + i as i32) as f32 + 0.5, py);
+                let u = ((d / blur + 1.0) / 2.0).clamp(0.0, 1.0);
+                let a = (alpha * (1.0 - u * u * (3.0 - 2.0 * u))) as u32;
+                *p = mix(*p, color, a);
+            }
+        }
+    }
+}
+
+#[test]
+fn shadow_matches_the_per_pixel_reference() {
+    // Cases reach the clipped halves, negative coordinates, covered holes and zero blur.
+    let areas = [
+        IRect::new(10, 10, 20, 16),
+        IRect::new(2, 3, 40, 30),
+        IRect::new(-5, -4, 6, 5),
+        IRect::new(14, 12, 18, 15),
+        IRect::new(0, 0, 64, 48),
+    ];
+    let clips = [
+        ALL,
+        IRect::new(0, 0, 30, 30),
+        IRect::new(12, 0, 64, 64),
+        IRect::new(0, 0, 16, 64),
+        IRect::new(20, 14, 64, 64),
+    ];
+    let colors = [0x8000_0000u32, 0x40ff_00ff, 0xff12_3456];
+    for &area in &areas {
+        for &radius in &[0.0, 3.0, 8.0] {
+            for &blur in &[0.0, 1.0, 2.5, 6.0] {
+                for &color in &colors {
+                    for &clip in &clips {
+                        for covered in [None, Some(Covered::new(IRect::new(6, 8, 22, 26), 4.0))] {
+                            let (w, h) = (64, 48);
+                            let mut want = vec![0xff20_4060u32; w * h];
+                            shadow_reference(
+                                &mut want, w, h, area, radius, blur, color, clip, covered,
+                            );
+                            let mut got = vec![0xff20_4060u32; w * h];
+                            let mut c = canvas(&mut got, w, h);
+                            c.shadow(area, radius, blur, color, clip, covered);
+                            assert_eq!(
+                                got, want,
+                                "area = {area:?} radius = {radius} blur = {blur} color = {color:08x} clip = {clip:?} covered = {covered:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

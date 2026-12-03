@@ -862,18 +862,34 @@ impl Canvas<'_> {
         let r = radius.min(area.max_radius()).max(0.0);
         let alpha = ((color >> 24) & 0xff) as f32;
 
-        // No per-pixel branch, to allow vectorizing; [`mix`] with alpha 0 changes nothing.
+        let middle = (area.x0 as f32 + (area.x1 - area.x0) as f32 / 2.0).floor() as i32;
         for y in v.y0..v.y1 {
             let py = y as f32 + 0.5;
+            let opacity = |x| {
+                let d = rounded_distance(area, r, x as f32 + 0.5, py);
+                // Smoothstep: half strength at the edge.
+                let u = ((d / blur + 1.0) / 2.0).clamp(0.0, 1.0);
+                (alpha * (1.0 - u * u * (3.0 - 2.0 * u))) as u32
+            };
 
             for (start, end) in uncovered(v, covered, y) {
-                for (i, p) in self.span(y, start, end).iter_mut().enumerate() {
-                    let d = rounded_distance(area, r, (start + i as i32) as f32 + 0.5, py);
-
-                    // Smoothstep: half strength at the edge.
-                    let u = ((d / blur + 1.0) / 2.0).clamp(0.0, 1.0);
-                    let a = (alpha * (1.0 - u * u * (3.0 - 2.0 * u))) as u32;
-                    *p = mix(*p, color, a);
+                if end - start < 32 || blur <= 0.0 {
+                    for (x, pixel) in (start..end).zip(self.span(y, start, end)) {
+                        *pixel = mix(*pixel, color, opacity(x));
+                    }
+                    continue;
+                }
+                // Coverage increases toward the center and decreases away from it. Find the
+                // constant part, including flat blurred edges, and blend it as one span.
+                let center = middle.clamp(start, end - 1);
+                let peak = opacity(center);
+                let first = shadow_partition(start, center, |x| opacity(x) < peak);
+                let last = shadow_partition(center + 1, end, |x| opacity(x) == peak);
+                wide::mix_span(self.span(y, first, last), color, peak);
+                for (from, to) in [(start, first), (last, end)] {
+                    for (x, pixel) in (from..to).zip(self.span(y, from, to)) {
+                        *pixel = mix(*pixel, color, opacity(x));
+                    }
                 }
             }
         }
@@ -1123,6 +1139,19 @@ fn uncovered(v: IRect, covered: Option<Covered>, y: i32) -> [(i32, i32); 2] {
     let left_end = c0.clamp(v.x0, v.x1);
     let right_start = c1.clamp(left_end, v.x1);
     [(v.x0, left_end), (right_start, v.x1)]
+}
+
+/// Returns the first column where a true-to-false predicate stops being true.
+fn shadow_partition(mut start: i32, mut end: i32, test: impl Fn(i32) -> bool) -> i32 {
+    while start < end {
+        let middle = start + (end - start) / 2;
+        if test(middle) {
+            start = middle + 1;
+        } else {
+            end = middle;
+        }
+    }
+    start
 }
 
 #[cfg(test)]
