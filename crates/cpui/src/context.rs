@@ -368,6 +368,7 @@ pub struct Context {
     pub(crate) carets: IdMap<Id, (Cursor, (f32, f32), u64)>,
     /// Lines of multiline inputs, with the text they were wrapped from, and the frame last seen.
     pub(crate) wraps: IdMap<Id, KeptLines>,
+    pub(crate) label_layouts: text::LabelLayouts,
     /// Text being edited in number inputs.
     pub(crate) edits: IdMap<Id, (String, u64)>,
     /// Byte ranges of input lines in `strings`, see `Content::Input`.
@@ -569,6 +570,7 @@ impl Context {
             inertia: Inertia::default(),
             carets: IdMap::default(),
             wraps: IdMap::default(),
+            label_layouts: text::LabelLayouts::default(),
             edits: IdMap::default(),
             input_lines: Vec::new(),
             scratch_lines: Vec::new(),
@@ -878,6 +880,7 @@ impl Context {
     }
 
     fn build<A: App>(&mut self, renderer: &Renderer, app: &mut A) {
+        self.label_layouts.begin(renderer.font_system().revision());
         self.tree.clear();
         self.elements.clear();
         self.strings.clear();

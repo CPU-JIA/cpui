@@ -1416,7 +1416,7 @@ impl<'a> Ui<'a> {
         let line = (m.ascent + m.descent).ceil();
         // Minimum width: the widest unbreakable unit when wrapping, the ellipsis when truncating.
         let (content, min) = if wrap {
-            let (w, min) = crate::wrap::measure(s, width);
+            let (w, min) = self.ctx.label_layouts.measure(s, face, width);
             (w.ceil(), Some(min.ceil()))
         } else {
             (

@@ -10,11 +10,81 @@ use crate::id::Id;
 use crate::input::{Key, KeySet};
 use crate::rich::{Laid, Line, RunWidths};
 
+/// The prototype keeps only short, wrapped plain labels, with one slot per declaration order.
+const LABELS: usize = 4096;
+const LABEL_BYTES: usize = 512;
+
+#[derive(Default)]
+pub(crate) struct LabelLayouts {
+    revision: u64,
+    next: usize,
+    entries: Vec<LabelLayout>,
+}
+
+struct LabelLayout {
+    text: String,
+    font: Font,
+    intrinsic: (f32, f32),
+    width: Option<u32>,
+    lines: Vec<std::ops::Range<usize>>,
+}
+
+impl LabelLayouts {
+    pub(crate) fn begin(&mut self, revision: u64) {
+        self.next = 0;
+        if self.revision != revision {
+            self.entries.clear();
+            self.revision = revision;
+        }
+    }
+
+    pub(crate) fn measure(
+        &mut self,
+        text: &str,
+        font: Font,
+        measure: impl crate::wrap::Measure,
+    ) -> (f32, f32) {
+        let Some(index) = label_index(&mut self.next, text) else {
+            return crate::wrap::measure(text, measure);
+        };
+        if let Some(entry) = self.entries.get_mut(index) {
+            if entry.text != text || entry.font != font {
+                entry.text.clear();
+                entry.text.push_str(text);
+                entry.font = font;
+                entry.intrinsic = crate::wrap::measure(text, measure);
+                entry.width = None;
+            }
+            entry.intrinsic
+        } else {
+            let intrinsic = crate::wrap::measure(text, measure);
+            self.entries.push(LabelLayout {
+                text: text.into(),
+                font,
+                intrinsic,
+                width: None,
+                lines: Vec::new(),
+            });
+            intrinsic
+        }
+    }
+}
+
+fn label_index(next: &mut usize, text: &str) -> Option<usize> {
+    if *next == LABELS || text.len() > LABEL_BYTES {
+        return None;
+    }
+    let index = *next;
+    *next += 1;
+    Some(index)
+}
+
 impl Context {
     /// Wraps text to its laid-out width, or ellipsizes unwrapped overflow, and writes back heights.
     pub(super) fn wrap_texts(&mut self, renderer: &Renderer) {
         self.lines.clear();
         self.pieces.clear();
+        let mut next_label = 0;
         for i in 0..self.elements.len() {
             if let Content::Rich { .. } = self.elements[i] {
                 self.wrap_rich(renderer, i);
@@ -52,9 +122,22 @@ impl Context {
             }
             let start = self.lines.len() as u32;
             let lines = &mut self.lines;
-            let count = crate::wrap::break_lines(s, width + 0.5, width_of, |r| {
-                lines.push((range.start + r.start as u32, range.start + r.end as u32))
-            });
+            let mut push = |r: std::ops::Range<usize>| {
+                lines.push((range.start + r.start as u32, range.start + r.end as u32));
+            };
+            let count = if let Some(index) = label_index(&mut next_label, s) {
+                let entry = &mut self.label_layouts.entries[index];
+                let key = Some(width.to_bits());
+                if entry.width != key {
+                    entry.lines.clear();
+                    crate::wrap::break_lines(s, width + 0.5, width_of, |r| entry.lines.push(r));
+                    entry.width = key;
+                }
+                entry.lines.iter().cloned().for_each(push);
+                entry.lines.len()
+            } else {
+                crate::wrap::break_lines(s, width + 0.5, width_of, &mut push)
+            };
             let m = renderer.font_system().metrics(face);
             let line = (m.ascent + m.descent).ceil();
             self.tree.nodes[i].content.1 =
