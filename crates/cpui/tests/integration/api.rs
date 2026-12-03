@@ -147,6 +147,40 @@ fn canvas_records_draws_and_skips_unchanged_frames() {
     );
 }
 
+#[test]
+fn a_faded_opaque_canvas_blends_over_the_background() {
+    struct Faded {
+        opacity: f32,
+        opaque: bool,
+    }
+    impl App for Faded {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let opaque = self.opaque;
+            ui.column().opacity(self.opacity).children(|ui| {
+                ui.canvas(100, 100).paint(|p| {
+                    p.rect(Rect::new(0.0, 0.0, 100.0, 100.0), Color::hex(0xff0000));
+                    if opaque {
+                        p.opaque();
+                    }
+                });
+            });
+        }
+    }
+
+    let draw = |opacity: f32, opaque: bool| {
+        let mut r = renderer();
+        Context::new(Theme::light()).frame(&mut r, &mut Faded { opacity, opaque });
+        r.snapshot().pixels.clone()
+    };
+    // Faded or hidden, it draws as a canvas that is not opaque.
+    for opacity in [0.0, 0.5] {
+        assert!(
+            draw(opacity, true) == draw(opacity, false),
+            "opacity {opacity}"
+        );
+    }
+}
+
 struct Paragraph {
     wrap: bool,
     after: Rect,
