@@ -43,9 +43,12 @@ The benchmark compares its results with the [performance budgets](../docs/perfor
 
 - Open pull requests against `dev`, the default branch. `main` holds released versions only.
 - Keep each pull request to one change, with tests for new behavior and fixed bugs.
+- Link the issue it resolves: write `Fixes #123` in the description, or link the issue under Development. If there is no issue yet, open one first.
 - Record user-visible changes under `[Unreleased]` in `CHANGELOG.md`: one sentence on what users notice, ending with the pull request number, such as `(#18)`. Causes and details belong in the pull request.
 - Update the guides when behavior they describe changes.
 - Sign the [Contributor License Agreement](CLA.md) once. On your first pull request, a bot asks you to sign it by commenting on the pull request; the "CLA" check passes when every commit author has signed.
+- A pull request without a linked issue becomes a draft at once, as does one whose commit authors have not all signed the CLA 30 minutes after it is opened. Drafts are not reviewed. Once both are done, it is marked ready for review again.
+- The builds of a pull request from outside the project run once a maintainer approves them.
 
 ## Conventions
 
