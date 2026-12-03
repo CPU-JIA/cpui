@@ -12,6 +12,19 @@ fn lines(text: &str, width: f32) -> Vec<&str> {
 }
 
 #[test]
+fn units_without_trailing_spaces_are_measured_once() {
+    let mut measured = Vec::new();
+    let mut width_of = |unit: &str| {
+        measured.push(unit.to_owned());
+        w(unit)
+    };
+    measure("中英文", &mut width_of);
+    break_lines("中英文", 20.0, &mut width_of, |_| {});
+    // Once to measure the text and once to break it.
+    assert_eq!(measured, ["中", "英", "文", "中", "英", "文"]);
+}
+
+#[test]
 fn latin_breaks_at_spaces_and_trims_trailing_space() {
     assert_eq!(lines("hello world foo", 120.0), ["hello world", "foo"]);
     assert_eq!(lines("hello world foo", 50.0), ["hello", "world", "foo"]);
