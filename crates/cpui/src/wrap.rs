@@ -141,8 +141,13 @@ pub(crate) fn measure(text: &str, mut width_of: impl Measure) -> (f32, f32) {
             if let Some(prev) = prev.replace(unit.clone()) {
                 line += joint(text, prev, unit.clone(), &mut width_of);
             }
+            let trimmed = trim_end(text, unit.clone());
             let full = width_of.width(text, unit.clone());
-            let visible = width_of.width(text, trim_end(text, unit));
+            let visible = if trimmed.end == unit.end {
+                full
+            } else {
+                width_of.width(text, trimmed)
+            };
             match indent {
                 // Still in the leading spaces.
                 Some(lead) if visible == 0.0 => indent = Some(lead + full),
@@ -220,7 +225,9 @@ fn wrap_lines(
         let mut units = units(paragraph, base).peekable();
         while let Some(unit) = units.next() {
             let unit = glue(unit, &mut units, &width_of);
-            let visible = width_of.width(text, trim_end(text, unit.clone()));
+            let trimmed = trim_end(text, unit.clone());
+            let has_trailing_spaces = trimmed.end != unit.end;
+            let visible = width_of.width(text, trimmed);
             let mut seam = (prev.replace(unit.clone()))
                 .map_or(0.0, |prev| joint(text, prev, unit.clone(), &mut width_of));
             if ink && used + seam + visible > width {
@@ -242,7 +249,12 @@ fn wrap_lines(
                 }
                 continue;
             }
-            used += width_of.width(text, unit) + seam;
+            let full = if has_trailing_spaces {
+                width_of.width(text, unit)
+            } else {
+                visible
+            };
+            used += full + seam;
             ink |= visible > 0.0;
         }
         emit(start..base + paragraph.len());
