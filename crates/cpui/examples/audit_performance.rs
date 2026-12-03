@@ -66,7 +66,7 @@ struct Texts {
 }
 impl App for Texts {
     fn ui(&mut self, ui: &mut Ui<'_>) {
-        let width = if self.resize && self.tick % 2 == 0 {
+        let width = if self.resize && self.tick.is_multiple_of(2) {
             216
         } else {
             260

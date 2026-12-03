@@ -465,9 +465,7 @@ fn layered_fill_matches_filling_then_drawing_each_rect() {
 
 /// The per-pixel loop the optimized `shadow` replaced, kept as the oracle.
 fn shadow_reference(
-    px: &mut [u32],
-    w: usize,
-    h: usize,
+    c: &mut Canvas<'_>,
     area: IRect,
     radius: f32,
     blur: f32,
@@ -475,7 +473,6 @@ fn shadow_reference(
     clip: IRect,
     covered: Option<Covered>,
 ) {
-    let mut c = canvas(px, w, h);
     let spread = pixel(blur.ceil());
     let outer = IRect {
         x0: area.x0 - spread,
@@ -528,7 +525,13 @@ fn shadow_matches_the_per_pixel_reference() {
                             let (w, h) = (64, 48);
                             let mut want = vec![0xff20_4060u32; w * h];
                             shadow_reference(
-                                &mut want, w, h, area, radius, blur, color, clip, covered,
+                                &mut canvas(&mut want, w, h),
+                                area,
+                                radius,
+                                blur,
+                                color,
+                                clip,
+                                covered,
                             );
                             let mut got = vec![0xff20_4060u32; w * h];
                             let mut c = canvas(&mut got, w, h);

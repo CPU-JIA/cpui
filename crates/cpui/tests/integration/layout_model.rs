@@ -258,3 +258,56 @@ fn a_table_is_as_tall_as_its_rows_up_to_a_limit() {
     let row = f64::from(d.ctx.theme().row_height);
     assert_eq!(heights, [4.0 * row + 3.0, 240.0]);
 }
+
+#[test]
+fn retained_plain_label_layouts_match_fresh_layouts_after_content_width_and_target_changes() {
+    use cpui::{Context, Offscreen, Theme};
+
+    #[derive(Clone, Copy)]
+    struct Labels {
+        swap: bool,
+        edit: bool,
+        width: i32,
+    }
+    impl App for Labels {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().gap(4).children(|ui| {
+                let mut labels = [
+                    if self.edit {
+                        "第二段中文说明文字"
+                    } else {
+                        "第一段中文说明文字"
+                    },
+                    "AV kerning and spaces  ",
+                ];
+                if self.swap {
+                    labels.swap(0, 1);
+                }
+                ui.text(labels[0]).w(self.width);
+                ui.rich_text::<()>(|p| {
+                    p.text("Rich runs ");
+                    p.code("跨行");
+                    p.text(" with trailing spaces  ");
+                });
+                ui.text(labels[1]).text_sm().w(self.width + 15);
+            });
+        }
+    }
+
+    let mut ctx = Context::new(Theme::light());
+    for scale in [1.0, 2.0] {
+        let mut out = Offscreen::new(200.0, 160.0, scale).unwrap();
+        let mut fresh = Offscreen::new(200.0, 160.0, scale).unwrap();
+        for (swap, edit, width) in [
+            (false, false, 62),
+            (false, true, 62),
+            (true, true, 110),
+            (false, false, 62),
+        ] {
+            let mut labels = Labels { swap, edit, width };
+            ctx.frame(&mut out, &mut labels);
+            Context::new(Theme::light()).frame(&mut fresh, &mut labels);
+            assert_eq!(out.snapshot().pixels, fresh.snapshot().pixels);
+        }
+    }
+}
