@@ -28,6 +28,10 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Searching large combobox lists is faster when labels start with ASCII text. (#58)
 - Closed, unfocused comboboxes take less time to redraw. (#50)
 
+### Deprecated
+
+- `Ui::custom` and `CustomOptions` are deprecated in favor of `Ui::custom_area`, whose `opaque` and `revision` take the same settings, and will be removed in 0.2.0 at the earliest. (#84)
+
 ### Fixed
 
 - Text in variable fonts with an optical-size axis, such as the macOS system font, now uses the design the font has for its size, so small text is no longer about 10% narrower than in other apps. (#83)
