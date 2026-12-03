@@ -143,7 +143,7 @@ pub(crate) fn measure(text: &str, mut width_of: impl Measure) -> (f32, f32) {
             }
             let trimmed = trim_end(text, unit.clone());
             let full = width_of.width(text, unit.clone());
-            let visible = if trimmed.end == unit.end {
+            let visible = if trimmed == unit {
                 full
             } else {
                 width_of.width(text, trimmed)
@@ -226,8 +226,7 @@ fn wrap_lines(
         while let Some(unit) = units.next() {
             let unit = glue(unit, &mut units, &width_of);
             let trimmed = trim_end(text, unit.clone());
-            let has_trailing_spaces = trimmed.end != unit.end;
-            let visible = width_of.width(text, trimmed);
+            let visible = width_of.width(text, trimmed.clone());
             let mut seam = (prev.replace(unit.clone()))
                 .map_or(0.0, |prev| joint(text, prev, unit.clone(), &mut width_of));
             if ink && used + seam + visible > width {
@@ -249,10 +248,10 @@ fn wrap_lines(
                 }
                 continue;
             }
-            let full = if has_trailing_spaces {
-                width_of.width(text, unit)
-            } else {
+            let full = if trimmed == unit {
                 visible
+            } else {
+                width_of.width(text, unit)
             };
             used += full + seam;
             ink |= visible > 0.0;

@@ -12,17 +12,16 @@ fn lines(text: &str, width: f32) -> Vec<&str> {
 }
 
 #[test]
-fn wrapping_measures_untrimmed_units_once() {
+fn units_without_trailing_spaces_are_measured_once() {
     let mut measured = Vec::new();
-    let mut out = Vec::new();
-    let text = "中英文";
-    let width_of = |unit: &str| {
+    let mut width_of = |unit: &str| {
         measured.push(unit.to_owned());
         w(unit)
     };
-    break_lines(text, 20.0, width_of, |r| out.push(&text[r]));
-    assert_eq!(out, ["中英", "文"]);
-    assert_eq!(measured, ["中", "英", "文"]);
+    measure("中英文", &mut width_of);
+    break_lines("中英文", 20.0, &mut width_of, |_| {});
+    // Once to measure the text and once to break it.
+    assert_eq!(measured, ["中", "英", "文", "中", "英", "文"]);
 }
 
 #[test]
