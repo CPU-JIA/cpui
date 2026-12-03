@@ -394,6 +394,8 @@ pub struct Context {
     settle: bool,
     /// This pass relied on unknown or stale layout: build again.
     pub(crate) relayout: bool,
+    /// A finger is scrolling: it hovers nothing, and its moves need no second pass.
+    touch_scrolling: bool,
     /// Window size of the last pass; a change invalidates widget positions.
     built_size: Option<(f32, f32)>,
     last_pointer: Option<(f32, f32)>,
@@ -570,6 +572,7 @@ impl Context {
             repaint: false,
             settle: false,
             relayout: false,
+            touch_scrolling: false,
             built_size: None,
             last_pointer: None,
             base: Vec::new(),
@@ -747,13 +750,12 @@ impl Context {
 
     /// Later passes: input is consumed, hover is recomputed, transitions do not advance.
     fn resume(&mut self) {
-        let hot = self.topmost(&self.hits).map(|(id, _)| id);
+        let (hot, hot_scroll) = self.under_pointer();
         if hot != self.hot {
             self.hot_since = self.last_time;
             self.tooltip_pressed = false;
         }
-        self.hot = hot;
-        self.hot_scroll = self.scrollers_under_pointer();
+        (self.hot, self.hot_scroll) = (hot, hot_scroll);
         self.dt = 0.0;
         self.wake = None;
         self.cursor = CursorIcon::Default;
@@ -782,8 +784,11 @@ impl Context {
         });
         self.frame_dt = self.dt;
         self.last_time = Some(now);
+        // Also while a scrolling finger rests.
+        self.touch_scrolling =
+            self.input.touch_scroll || (self.input.down && self.inertia.dragging().is_some());
         let top = self.topmost(&self.hits);
-        let hot = top.map(|(id, _)| id);
+        let (hot, hot_scroll) = self.under_pointer();
         if hot != self.hot || self.hot_since.is_none() {
             self.hot_since = Some(now);
         }
@@ -791,8 +796,7 @@ impl Context {
             self.tooltip_pressed = false;
         }
         self.tooltip_pressed |= hot.is_some() && self.input.pressed;
-        self.hot = hot;
-        self.hot_scroll = self.scrollers_under_pointer();
+        (self.hot, self.hot_scroll) = (hot, hot_scroll);
         self.wake = None;
         self.cursor = CursorIcon::Default;
         self.clicked = None;
@@ -805,7 +809,7 @@ impl Context {
         self.relayout = false;
         self.fade_theme();
         let input = &self.input;
-        let dragged = input.down && input.pointer != self.last_pointer;
+        let dragged = input.down && !self.touch_scrolling && input.pointer != self.last_pointer;
         self.settle = input.pressed
             || input.secondary
             || input.released
@@ -1009,8 +1013,11 @@ impl Context {
                 state.offset.clamp(0.0, max)
             };
             let clamped = offset != state.offset;
-            let resized =
-                (state.viewport, state.extent, state.frame) != (viewport, n.extent, n.rect);
+            // The thumb depends on the area's size. Where an outer scroll moved the area matters
+            // only to a thumb being dragged, which follows the pointer from there.
+            let resized = (state.viewport, state.extent, state.frame.w, state.frame.h)
+                != (viewport, n.extent, n.rect.w, n.rect.h)
+                || (self.active == Some(id.with("thumb")) && state.frame != n.rect);
             *state = ScrollState {
                 offset,
                 viewport,
