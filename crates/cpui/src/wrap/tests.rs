@@ -12,6 +12,20 @@ fn lines(text: &str, width: f32) -> Vec<&str> {
 }
 
 #[test]
+fn wrapping_measures_untrimmed_units_once() {
+    let mut measured = Vec::new();
+    let mut out = Vec::new();
+    let text = "中英文";
+    let width_of = |unit: &str| {
+        measured.push(unit.to_owned());
+        w(unit)
+    };
+    break_lines(text, 20.0, width_of, |r| out.push(&text[r]));
+    assert_eq!(out, ["中英", "文"]);
+    assert_eq!(measured, ["中", "英", "文"]);
+}
+
+#[test]
 fn latin_breaks_at_spaces_and_trims_trailing_space() {
     assert_eq!(lines("hello world foo", 120.0), ["hello world", "foo"]);
     assert_eq!(lines("hello world foo", 50.0), ["hello", "world", "foo"]);
