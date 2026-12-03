@@ -19,6 +19,50 @@ impl App for Drawn {
     }
 }
 
+impl Driver<Drawn> {
+    fn drag_drawer_past_threshold(&mut self) -> (f32, f32) {
+        self.click(Role::Button, "Open");
+        self.frame();
+        let panel = self.node(Role::Dialog, "Move goal").bounds().unwrap();
+        let grip = (200.0, panel.y0 as f32 + 8.0);
+        self.ctx.input.pointer = Some(grip);
+        self.frame();
+        (self.ctx.input.pressed, self.ctx.input.down) = (true, true);
+        self.frame();
+        let at = (grip.0, grip.1 + 200.0);
+        self.ctx.input.pointer = Some(at);
+        self.frame();
+        assert!(self.app.shown);
+        at
+    }
+}
+
+#[test]
+fn leaving_the_window_keeps_the_drawer_drag_active() {
+    let mut d = Driver::new(Drawn::default());
+    let at = d.drag_drawer_past_threshold();
+    d.ctx.input.pointer = None;
+    d.frame();
+    assert!(d.app.shown);
+    d.ctx.input.pointer = Some(at);
+    d.frame();
+    assert!(d.app.shown);
+    d.ctx.input.pointer = None;
+    (d.ctx.input.released, d.ctx.input.down) = (true, false);
+    d.frame();
+    assert!(!d.app.shown);
+}
+
+#[test]
+fn a_cancelled_drawer_drag_keeps_the_drawer_open() {
+    let mut d = Driver::new(Drawn::default());
+    d.drag_drawer_past_threshold();
+    (d.ctx.input.released, d.ctx.input.down, d.ctx.input.cancel) = (true, false, true);
+    d.frame();
+    d.frame();
+    assert!(d.app.shown);
+}
+
 #[test]
 fn a_drawer_closes_when_dragged_far_enough_down() {
     let mut d = Driver::new(Drawn::default());
