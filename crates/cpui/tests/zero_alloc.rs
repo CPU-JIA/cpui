@@ -43,6 +43,24 @@ unsafe impl GlobalAlloc for Counting {
     }
 }
 
+/// Installs the translations `translated_text_does_not_allocate` reads, once for the whole
+/// program and before any test draws: installed while another test counts, they would change its
+/// built-in text then, which allocates.
+fn translations() {
+    #[cfg(feature = "i18n")]
+    {
+        static INSTALLED: std::sync::Once = std::sync::Once::new();
+        INSTALLED.call_once(|| {
+            cpui::i18n::Translations::new()
+                .add(
+                    "en-US",
+                    "title = Notes\nsave = Save\n    .tooltip = Save the note",
+                )
+                .install();
+        });
+    }
+}
+
 /// `CPUI_ALLOC_TRACE` prints a backtrace for each counted allocation.
 fn count() {
     let _ = COUNTING.try_with(|on| {
@@ -191,6 +209,7 @@ fn center(r: Rect) -> (f32, f32) {
 
 #[test]
 fn steady_frames_do_not_allocate() {
+    translations();
     let mut renderer = Offscreen::new(800.0, 600.0, 2.0).unwrap();
     let mut ctx = Context::new(Theme::light());
     ctx.set_keymap(Keymap::new().bind("mod-s", Command::Save).bind("f5", Command::Rescan));
@@ -271,6 +290,7 @@ impl App for Searching {
 
 #[test]
 fn an_open_combobox_filtering_by_a_query_does_not_allocate() {
+    translations();
     let mut renderer = Offscreen::new(400.0, 300.0, 2.0).unwrap();
     let mut ctx = Context::new(Theme::light());
     let mut app = Searching::default();
@@ -327,12 +347,7 @@ impl App for Translated {
 #[cfg(feature = "i18n")]
 #[test]
 fn translated_text_does_not_allocate() {
-    cpui::i18n::Translations::new()
-        .add(
-            "en-US",
-            "title = Notes\nsave = Save\n    .tooltip = Save the note",
-        )
-        .install();
+    translations();
     let mut renderer = Offscreen::new(400.0, 300.0, 2.0).unwrap();
     let mut ctx = Context::new(Theme::light());
     let mut app = Translated;
@@ -371,6 +386,7 @@ impl App for OpenSubmenu {
 
 #[test]
 fn an_open_submenu_does_not_allocate() {
+    translations();
     let mut renderer = Offscreen::new(600.0, 300.0, 2.0).unwrap();
     let mut ctx = Context::new(Theme {
         motion: 0.0,
@@ -414,5 +430,66 @@ fn an_open_submenu_does_not_allocate() {
     assert_eq!(
         allocations, 0,
         "{allocations} allocations in 12 frames with open submenu"
+    );
+}
+
+struct DragDemo {
+    source: Rect,
+    target: Rect,
+}
+
+impl App for DragDemo {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.row().p(16).gap(16).children(|ui| {
+            let src = ui.button("Tab A").response();
+            self.source = src.rect();
+            ui.drag_source(&src, || 42_u32);
+            let dst = ui.button("Tab B").response();
+            self.target = dst.rect();
+            let _ = ui.drop_target::<u32>(&dst).hovered();
+        });
+        if ui.drag_payload::<u32>().is_some() {
+            ui.drag_preview(|ui| {
+                ui.text("Tab A");
+            });
+        }
+    }
+}
+
+#[test]
+fn active_drag_motion_does_not_allocate() {
+    translations();
+    let mut renderer = Offscreen::new(400.0, 200.0, 2.0).unwrap();
+    let mut ctx = Context::new(Theme {
+        motion: 0.0,
+        ..Theme::light()
+    });
+    let mut app = DragDemo {
+        source: Rect::new(0.0, 0.0, 0.0, 0.0),
+        target: Rect::new(0.0, 0.0, 0.0, 0.0),
+    };
+    ctx.frame(&mut renderer, &mut app);
+    let src = center(app.source);
+    let dst = center(app.target);
+    ctx.input.pointer = Some(src);
+    (ctx.input.pressed, ctx.input.down) = (true, true);
+    ctx.frame(&mut renderer, &mut app);
+    // Cross the drag threshold and warm up the preview overlay.
+    for at in [dst, (dst.0 + 4.0, dst.1 + 4.0), dst] {
+        ctx.input.pointer = Some(at);
+        ctx.frame(&mut renderer, &mut app);
+    }
+
+    ALLOCATIONS.with(|n| n.set(0));
+    COUNTING.with(|on| on.set(true));
+    for i in 0..12 {
+        ctx.input.pointer = Some((dst.0 + (i % 3) as f32 * 4.0, dst.1));
+        ctx.frame(&mut renderer, &mut app);
+    }
+    COUNTING.with(|on| on.set(false));
+    let allocations = ALLOCATIONS.with(Cell::get);
+    assert_eq!(
+        allocations, 0,
+        "{allocations} allocations in 12 frames while dragging"
     );
 }
