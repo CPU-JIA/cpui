@@ -796,6 +796,38 @@ impl View {
                 self.touched = true;
                 self.redraw();
             }
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Middle,
+                ..
+            } => {
+                let input = &mut self.ctx.input;
+                input.touch = false;
+                match state {
+                    ElementState::Pressed => {
+                        (input.middle_pressed, input.middle_down) = (true, true);
+                    }
+                    ElementState::Released => {
+                        (input.middle_released, input.middle_down) = (true, false);
+                    }
+                }
+                self.touched = true;
+                self.redraw();
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: button @ (MouseButton::Back | MouseButton::Forward),
+                ..
+            } => {
+                let input = &mut self.ctx.input;
+                match button {
+                    MouseButton::Back => input.back = true,
+                    _ => input.forward = true,
+                }
+                input.touch = false;
+                self.touched = true;
+                self.redraw();
+            }
             WindowEvent::Touch(touch) => {
                 let p = touch.location.to_logical::<f32>(scale);
                 let (id, at) = (touch.id, (p.x, p.y));
@@ -832,12 +864,17 @@ impl View {
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers.state();
-                self.ctx.input.shift = self.modifiers.shift_key();
-                self.ctx.input.command = if platform::apple_keys() {
-                    self.modifiers.super_key()
-                } else {
-                    self.modifiers.control_key()
+                let command = match platform::apple_keys() {
+                    true => self.modifiers.super_key(),
+                    false => self.modifiers.control_key(),
                 };
+                let held = (self.modifiers.shift_key(), command);
+                // What is shown may follow them, such as a hint while Shift is held.
+                let input = &mut self.ctx.input;
+                if (input.shift, input.command) != held {
+                    (input.shift, input.command) = held;
+                    self.redraw();
+                }
             }
             WindowEvent::KeyboardInput {
                 event,
@@ -931,6 +968,11 @@ impl View {
     pub(super) fn key(&mut self, event: &winit::event::KeyEvent) {
         let modifiers = self.modifiers;
         let input = &mut self.ctx.input;
+        match event.logical_key {
+            WinitKey::Named(NamedKey::BrowserBack) => input.back = true,
+            WinitKey::Named(NamedKey::BrowserForward) => input.forward = true,
+            _ => {}
+        }
         let code = match &event.logical_key {
             WinitKey::Named(named) => named_key(*named).map(KeyCode::Named),
             WinitKey::Character(_) => platform::shortcut_key(event).map(|c| {
@@ -947,7 +989,7 @@ impl View {
             };
             input.shortcuts.push(shortcut);
             editing = shortcut.editing();
-            if shortcut.mods.command() && key == KeyCode::Char('v') {
+            if shortcut.pastes() {
                 if let Some(text) = platform::clipboard_text() {
                     input.text.push_str(&text);
                 }
@@ -1062,6 +1104,7 @@ fn named_key(key: NamedKey) -> Option<Key> {
     Some(match key {
         NamedKey::Backspace => Key::Backspace,
         NamedKey::Delete => Key::Delete,
+        NamedKey::Insert => Key::Insert,
         NamedKey::ArrowLeft => Key::Left,
         NamedKey::ArrowRight => Key::Right,
         NamedKey::ArrowUp => Key::Up,

@@ -307,6 +307,10 @@ pub struct Context {
     pub(crate) cursor: CursorIcon,
     /// Widget clicked with the secondary button.
     pub(crate) secondary: Option<Id>,
+    /// Widget the middle button was pressed on.
+    middle_active: Option<Id>,
+    /// Widget clicked with the middle button.
+    pub(crate) middle_clicked: Option<Id>,
     /// Consecutive click count (2 for a double click).
     pub(crate) clicks: u32,
     last_press: Option<(Instant, (f32, f32))>,
@@ -544,6 +548,8 @@ impl Context {
             menus: IdMap::default(),
             cursor: CursorIcon::Default,
             secondary: None,
+            middle_active: None,
+            middle_clicked: None,
             clicks: 0,
             last_press: None,
             clipboard: None,
@@ -839,6 +845,7 @@ impl Context {
         self.clicked = None;
         self.access_value = None;
         self.secondary = None;
+        self.middle_clicked = None;
         self.focus_claimed = false;
         self.ime = None;
         self.repaint = self.inertia.active();
@@ -880,6 +887,7 @@ impl Context {
         self.clicked = None;
         self.access_value = None;
         self.secondary = self.hot.filter(|_| self.input.secondary);
+        self.middle_clicked = None;
         self.touch_begin();
         self.focus_claimed = false;
         self.ime = None;
@@ -891,6 +899,10 @@ impl Context {
         self.settle = input.pressed
             || input.secondary
             || input.released
+            || input.middle_pressed
+            || input.middle_released
+            || input.back
+            || input.forward
             || input.cancel
             || dragged
             || !input.keys.is_empty()
@@ -911,10 +923,22 @@ impl Context {
             self.active = self.hot.filter(|_| !caught);
         }
         if self.input.cancel {
-            (self.active, self.touched) = (None, None);
+            (self.active, self.touched, self.middle_active) = (None, None, None);
         }
         if self.input.released && !release_first {
             self.release();
+        }
+        // The middle button clicks as the primary one does: released on the widget pressed.
+        let middle_release_first =
+            self.input.middle_pressed && self.input.middle_released && self.input.middle_down;
+        if middle_release_first {
+            self.middle_clicked = self.middle_active.take().filter(|&a| self.hot == Some(a));
+        }
+        if self.input.middle_pressed {
+            self.middle_active = self.hot;
+        }
+        if self.input.middle_released && !middle_release_first {
+            self.middle_clicked = self.middle_active.take().filter(|&a| self.hot == Some(a));
         }
         self.settle |= self.apply_access_request();
         self.route_scroll(top, now);

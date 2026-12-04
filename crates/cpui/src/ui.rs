@@ -1264,6 +1264,37 @@ impl<'a> Ui<'a> {
             && self.ctx.input.keys.contains(&key)
     }
 
+    /// Whether the Back button of a mouse or a keyboard was pressed, for going back in a history.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.back_pressed() {
+    ///     // Navigate back.
+    /// }
+    /// # });
+    /// ```
+    pub fn back_pressed(&self) -> bool {
+        self.ctx.input.back
+    }
+
+    /// Whether the Forward button of a mouse or a keyboard was pressed, for going forward in a
+    /// history.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.forward_pressed() {
+    ///     // Navigate forward.
+    /// }
+    /// # });
+    /// ```
+    pub fn forward_pressed(&self) -> bool {
+        self.ctx.input.forward
+    }
+
     /// The text the canvas or custom area of `response` receives: typed, pasted and composed
     /// with an input method. `None` unless it takes text, with [`Canvas::ime`] or
     /// [`custom_area`](Self::custom_area), and has focus.
@@ -1400,6 +1431,7 @@ impl<'a> Ui<'a> {
             clicked,
             clicks: if clicked { ctx.clicks.max(1) } else { 0 },
             secondary_clicked: live && ctx.secondary == Some(id),
+            middle_clicked: live && ctx.middle_clicked == Some(id),
             focused: live && ctx.focus == Some(id),
             ring: 0.0,
             changed: false,
