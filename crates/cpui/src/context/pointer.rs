@@ -92,9 +92,19 @@ impl Context {
         self.inertia.target()
     }
 
-    /// Stops an active fling on touch down and returns whether one was running.
+    /// Stops a fling on a press in its scroll area that nothing above covers, and returns whether
+    /// it did, so that the press is not a click. A press elsewhere reaches its widget, and the
+    /// fling goes on.
     pub(crate) fn catch_fling(&mut self) -> bool {
-        self.inertia.catch()
+        let (Some(id), Some((x, y))) = (self.inertia.flinging(), self.input.pointer) else {
+            return false;
+        };
+        let top = self.topmost(&self.hits).map(|(_, layer)| layer);
+        let mut areas = self.scroll_hits.iter().chain(&self.scroll_hits_x);
+        let on = areas.any(|&(area, rect, layer)| {
+            area == id && rect.contains(x, y) && top.is_none_or(|top| layer >= top)
+        });
+        on && self.inertia.catch()
     }
 
     /// `top` is the topmost widget under the pointer and its layer.

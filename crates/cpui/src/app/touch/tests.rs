@@ -447,3 +447,59 @@ fn a_finger_drags_after_a_long_press_and_scrolls_without_one() {
         "after a long press, it drags and drops"
     );
 }
+
+/// A list, and a button outside it.
+#[derive(Default)]
+struct ListAbove {
+    list: Rect,
+    button: Rect,
+    /// The first row the list shows.
+    first: usize,
+    clicks: u32,
+    menus: u32,
+}
+
+impl App for ListAbove {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.column().fill().p(16).gap(12).children(|ui| {
+            let mut first = usize::MAX;
+            let list = ui.list(200).row_height(28.0).h(160.0).show(|ui, row| {
+                first = first.min(row);
+                ui.text(format_args!("Row {row}"));
+            });
+            let button = ui.button("Outside").response();
+            (self.list, self.button, self.first) = (list.rect(), button.rect(), first);
+            self.clicks += u32::from(button.clicked());
+            self.menus += u32::from(button.secondary_clicked());
+        });
+    }
+}
+
+#[test]
+fn a_press_outside_a_flinging_list_reaches_its_widget_and_the_fling_goes_on() {
+    let mut d = TouchDriver::with(ListAbove::default());
+    let fling = |d: &mut TouchDriver<ListAbove>| {
+        let at = center(d.app.list);
+        d.start(1, at);
+        for dy in [30.0, 80.0] {
+            d.move_to(1, (at.0, at.1 - dy));
+        }
+        d.end(1, (at.0, at.1 - 130.0));
+    };
+    let button = center(d.app.button);
+    fling(&mut d);
+    d.start(2, button);
+    d.end(2, button);
+    let first = d.app.first;
+    d.frame(16);
+    assert!(d.app.first > first, "the fling goes on after a tap outside");
+    fling(&mut d);
+    d.start(3, button);
+    d.wait(LONG_PRESS.as_millis() as u64);
+    d.end(3, button);
+    assert_eq!(
+        (d.app.clicks, d.app.menus),
+        (1, 1),
+        "the tap and the long press arrive"
+    );
+}
