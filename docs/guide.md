@@ -75,7 +75,8 @@ The following three rules apply:
 2. **Frames are drawn only when needed.** `ui` runs on input, on window resize, while a
    transition is running, and when a delayed tooltip is due. An idle app draws nothing. To request
    a frame from a background thread, use a `Waker` (section 8). For continuous animation, call
-   `ui.request_repaint()`.
+   `ui.request_repaint()`; to draw again once a delay has passed, as a clock does,
+   `ui.request_repaint_after(delay)`.
 3. **`ui` may run twice per frame.** If a frame handles input or its layout changes, the
    framework runs `ui` again before presenting the frame, so the frame reflects the latest state.
    Interaction results are reported only on the first run, so the code in
@@ -205,7 +206,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Table | `table(&columns, rows)`, with each row declared in `show` |
 | Status | `progress`, `badge`, `alert`, `spinner`, `kbd`, `empty`, `toast` |
 | Form | `field` with `description`, `error` and `required`; `form` |
-| Popups | `popover`, `dropdown_menu`, `context_menu`, `menu_item`, `submenu`, `dialog`, `drawer`, `alert_dialog` |
+| Popups | `popover`, `hover_card`, `dropdown_menu`, `context_menu`, `menu_item`, `submenu`, `dialog`, `drawer`, `alert_dialog` |
 | Menu bar | `menu_bar`, `menu`, with `menu_item`, `submenu`, `menu_separator`, `menu_label` |
 | Groups | `card`, `collapsible`, `accordion`, `separator` |
 | Image, icon | `image`, `icon` |
@@ -371,6 +372,7 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | Popup | Opens | Closes |
 |---|---|---|
 | `popover(&trigger)`, placed with `.side(Side::Top)` and `.align(Align::Center)` | A click on the trigger | A press outside, Escape, a chosen menu item, `close_popover()` |
+| `hover_card(&trigger)`, placed as a popover is | The pointer resting on the trigger, or keyboard focus on it | The pointer leaving the trigger and the card, Escape, a press outside |
 | `dropdown_menu(&trigger)` | A click on the trigger | A chosen item, a click on the trigger, a press outside, Escape |
 | `context_menu(&target)` | A secondary click on the target | A chosen item, a press outside, Escape |
 | `dialog(key)` | `open_dialog(key)` | `close_dialog(key)`, Escape, a click on the scrim |
@@ -415,6 +417,9 @@ close it with `ui.close_toast(key)` when the work is done.
 Toasts appear at the bottom right, the newest in front, with the two previous toasts visible
 behind it. When the pointer is over the stack, the stack expands to show each toast in full.
 `ui.set_toast_position(ToastPosition::TopCenter)` moves toasts to another of the six positions.
+Toasts keep clear of the safe area and of an integrated title bar. For a bar the app draws itself,
+such as a title bar in a window without decorations, `ui.set_toast_insets(edges)` keeps them clear
+of it too, `edges` saying how far it reaches in from its edge.
 
 ## 8. Background work
 
