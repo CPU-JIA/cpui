@@ -111,6 +111,7 @@ mod guides {
 mod access;
 mod action;
 mod app;
+mod clipboard;
 mod context;
 mod date;
 #[doc(hidden)]
@@ -143,6 +144,7 @@ pub use app::AndroidApp;
 #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
 pub use app::run_in_background;
 pub use app::{App, AppControl, Appearance, Error, Options, TextScale, Waker, run};
+pub use clipboard::ClipboardImage;
 pub use context::{Context, FrameOutput};
 pub use cpui_render::{
     Color, Covered, Direction as TextDirection, Font, FontError, FontKind, FontSet, FontSpec,

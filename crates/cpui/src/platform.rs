@@ -46,6 +46,7 @@ use winit::event::KeyEvent;
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::window::Window;
 
+use crate::clipboard::ClipboardImage;
 use crate::file_dialog::FileDialog;
 use crate::input::Input;
 use crate::window::Attention;
@@ -74,6 +75,19 @@ fn unix_newlines(text: String) -> String {
 
 fn windows_newlines(text: &str) -> String {
     unix_newlines(text.to_owned()).replace('\n', "\r\n")
+}
+
+/// The clipboard's image as PNG, on Windows, Apple platforms and the X11 clipboard.
+pub(crate) fn clipboard_image() -> Option<ClipboardImage> {
+    #[cfg(windows)]
+    let image = windows::image();
+    #[cfg(target_vendor = "apple")]
+    let image = apple::clipboard_image().and_then(ClipboardImage::from_png);
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    let image = linux::image().and_then(ClipboardImage::from_png);
+    #[cfg(any(target_os = "android", target_arch = "wasm32"))]
+    let image = None;
+    image
 }
 
 /// Receives the chosen paths of a file dialog, `None` if cancelled.
