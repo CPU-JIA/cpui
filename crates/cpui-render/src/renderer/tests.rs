@@ -1,5 +1,91 @@
 //! Tests of `Renderer`.
 
+#[cfg(windows)]
+#[test]
+#[ignore = "manual current-dev evidence for issue 110"]
+fn audit_issue_110_hinting_matrix() {
+    use crate::{Color, Font, FontKind, Renderer, SubpixelOrder, TextAntialias};
+    use std::fmt::Write as _;
+    use std::io::Write as _;
+
+    let output = std::path::PathBuf::from(std::env::var("CPUI_HINTING_OUTPUT").unwrap());
+    std::fs::create_dir_all(&output).unwrap();
+    let paper = Color::hex(0xf7f7f5);
+    let ink = Color::hex(0x2a2a2a);
+    let backgrounds = [paper.r * 255.0, paper.g * 255.0, paper.b * 255.0];
+    let foregrounds = [ink.r * 255.0, ink.g * 255.0, ink.b * 255.0];
+    let mut csv =
+        String::from("hinted,antialias,font,scale,size,character,red,green,blue,mean,hash\n");
+    for hinted in [true, false] {
+        for (mode, antialias) in [
+            ("gray", TextAntialias::Grayscale),
+            ("rgb", TextAntialias::Subpixel(SubpixelOrder::Rgb)),
+        ] {
+            for (kind_name, kind) in [("mono", FontKind::Mono), ("ui", FontKind::Ui)] {
+                for scale in [1.0, 1.25, 2.0] {
+                    for half_size in 24..=48 {
+                        let size = half_size as f32 / 2.0;
+                        for c in ['基', '期', '量', 'A', 'e', 'm'] {
+                            let mut renderer =
+                                Renderer::offscreen(60.0, 60.0, scale, paper).unwrap();
+                            renderer.set_hinting(hinted);
+                            renderer.set_text_antialias(antialias);
+                            renderer.draw(|frame| {
+                                let font = Font::new(kind, size);
+                                let clip = frame.bounds();
+                                if kind == FontKind::Mono {
+                                    let cell = frame.metrics(font).cell;
+                                    let columns = if c.is_ascii() { 1 } else { 2 };
+                                    frame.cell_char(font, (8.0, 40.0), cell, columns, c, ink, clip);
+                                } else {
+                                    frame.text(font, (8.0, 40.0), &c.to_string(), ink, clip);
+                                }
+                            });
+                            let image = renderer.snapshot().unwrap();
+                            let mut mass = [0.0_f64; 3];
+                            let mut hash = 0xcbf29ce484222325_u64;
+                            for &pixel in &image.pixels {
+                                for (channel, shift) in [16, 8, 0].into_iter().enumerate() {
+                                    let value = ((pixel >> shift) & 255) as f32;
+                                    mass[channel] += ((backgrounds[channel] - value)
+                                        / (backgrounds[channel] - foregrounds[channel]))
+                                        .clamp(0.0, 1.0)
+                                        as f64;
+                                }
+                                hash = (hash ^ u64::from(pixel)).wrapping_mul(0x100000001b3);
+                            }
+                            writeln!(csv,
+                                "{hinted},{mode},{kind_name},{scale},{size},{c},{:.4},{:.4},{:.4},{:.4},{hash:016x}",
+                                mass[0], mass[1], mass[2], mass.iter().sum::<f64>() / 3.0,
+                            ).unwrap();
+                            if scale == 1.25
+                                && [18.0, 18.5, 19.0, 19.5, 20.0].contains(&size)
+                                && kind == FontKind::Mono
+                                && c == '基'
+                            {
+                                let name = format!("ji-{hinted}-{mode}-{size}.ppm");
+                                let mut file = std::fs::File::create(output.join(name)).unwrap();
+                                write!(file, "P6\n{} {}\n255\n", image.width, image.height)
+                                    .unwrap();
+                                for pixel in &image.pixels {
+                                    file.write_all(&[
+                                        (pixel >> 16) as u8,
+                                        (pixel >> 8) as u8,
+                                        *pixel as u8,
+                                    ])
+                                    .unwrap();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    std::fs::write(output.join("hinting-matrix.csv"), csv).unwrap();
+    println!("Saved issue 110 measurements to {}", output.display());
+}
+
 use std::path::PathBuf;
 
 use super::*;
