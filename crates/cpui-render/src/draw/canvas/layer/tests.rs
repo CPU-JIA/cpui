@@ -104,6 +104,40 @@ fn card_layers_match_the_pixel_by_pixel_result() {
 }
 
 #[test]
+fn unscaled_card_layers_keep_alpha_and_limit_writes_to_the_region() {
+    let (w, h) = (9usize, 7usize);
+    let area = IRect::new(0, 0, w as i32, h as i32);
+    let region = IRect::new(2, 1, 5, 4);
+    let under = 0x4020_1020u32;
+    let layer: Vec<u32> = (0..w * h)
+        .map(|i| {
+            let alpha = (i as u32 * 3) & 0xff;
+            (alpha << 24) | ((alpha / 2) << 16) | ((alpha / 3) << 8) | (alpha / 4)
+        })
+        .collect();
+    for opacity in [0.0, 0.25, 0.6, 1.0] {
+        let mut pixels = vec![under; w * h];
+        let mut c = canvas(&mut pixels, w, h);
+        c.alpha = true;
+        c.limited(region).blend_layer(area, &layer, opacity, 1.0, 0.0);
+        let weight = (opacity * 256.0).round() as u32;
+        for (i, &pixel) in pixels.iter().enumerate() {
+            let (x, y) = ((i % w) as i32, (i / w) as i32);
+            let expected = if x >= region.x0 && x < region.x1 && y >= region.y0 && y < region.y1 {
+                [0, 8, 16, 24].into_iter().fold(0, |out, shift| {
+                    let a = (under >> shift) & 0xff;
+                    let b = (layer[i] >> shift) & 0xff;
+                    out | (((a * (256 - weight) + b * weight) >> 8) << shift)
+                })
+            } else {
+                under
+            };
+            assert_eq!(pixel, expected, "pixel {i}, opacity {opacity}");
+        }
+    }
+}
+
+#[test]
 fn card_layers_write_only_the_damaged_region() {
     let (w, h) = (12usize, 10usize);
     let area = IRect::new(0, 0, w as i32, h as i32);

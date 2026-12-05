@@ -124,8 +124,12 @@ impl Canvas<'_> {
                 })
                 .collect()
         };
-        let (xs, ys) = (samples(w, cx), samples(h, cy));
         let scaled = (scale - 1.0).abs() >= 1e-4;
+        let (xs, ys) = if scaled {
+            (samples(w, cx), samples(h, cy))
+        } else {
+            (Vec::new(), Vec::new())
+        };
         let full = (opacity * 256.0).round() as u32;
         let alpha = ALPHA;
         // Coverage (1/256) at the edge and corners, from the distance of the pixel center.
@@ -147,7 +151,7 @@ impl Canvas<'_> {
             Vec::new()
         };
 
-        for (y, &(y0, y1, fy)) in ys.iter().enumerate() {
+        for y in 0..h {
             let line = area.y0 + y as i32;
             let py = (y as f32 + 0.5 - cy).abs();
             if line < self.region.y0 || line >= self.region.y1 || py > hh + 1.0 {
@@ -170,6 +174,7 @@ impl Canvas<'_> {
             };
             let (m0, m1) = (inner.0.clamp(lo, hi), inner.1.clamp(lo, hi));
             let source: &[u32] = if scaled {
+                let (y0, y1, fy) = ys[y];
                 let (top, bottom) = (&layer[y0 * w..][..w], &layer[y1 * w..][..w]);
                 if alpha {
                     wide::lerp_rows_alpha(&mut blended, top, bottom, fy);

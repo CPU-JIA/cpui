@@ -80,6 +80,39 @@ fn count() {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
+#[test]
+fn blending_an_unscaled_capture_does_not_allocate() {
+    use cpui_render::{Capture, Renderer};
+
+    let mut renderer = Renderer::offscreen(32.0, 24.0, 1.0, Color::hex(0)).unwrap();
+    let mut saved = Capture::default();
+    renderer.draw(|frame| {
+        let rect = Rect::new(4.0, 3.0, 24.0, 18.0);
+        frame.rounded(rect, 3.0, Color::hex(0x4080c0));
+        frame.capture_into(rect, &mut saved);
+    });
+    for _ in 0..3 {
+        renderer.invalidate();
+        renderer.draw(|frame| frame.blend(&saved, 3.0, 0.5, 1.0));
+    }
+
+    ALLOCATIONS.with(|n| n.set(0));
+    let mut drawn = true;
+    COUNTING.with(|on| on.set(true));
+    for i in 0..16 {
+        renderer.invalidate();
+        drawn &= renderer.draw(|frame| frame.blend(&saved, 3.0, i as f32 / 16.0, 1.0));
+    }
+    COUNTING.with(|on| on.set(false));
+
+    assert!(drawn);
+    assert_eq!(
+        ALLOCATIONS.with(Cell::get),
+        0,
+        "unscaled capture blending allocates"
+    );
+}
+
 #[derive(Default)]
 struct Everything {
     count: u32,
