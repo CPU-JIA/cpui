@@ -64,7 +64,7 @@ CPUI 没有需要创建、保存和销毁的组件对象。每次调用 `ui` 都
 界面更新遵循以下三条规则：
 
 1. **状态归应用所有。** 输入框的文字、开关的状态都是应用结构体的字段，以 `&mut` 传给组件。字段改变后，下一帧即显示新值。
-2. **只在需要时绘制。** 仅在以下情况调用 `ui`：收到输入、窗口大小改变、过渡动画进行中、延时显示的提示文字到期。应用空闲时不绘制。如需从后台线程请求新的一帧，使用 `Waker`（见第 8 节）；如需持续动画，调用 `ui.request_repaint()`。
+2. **只在需要时绘制。** 仅在以下情况调用 `ui`：收到输入、窗口大小改变、过渡动画进行中、延时显示的提示文字到期。应用空闲时不绘制。如需从后台线程请求新的一帧，使用 `Waker`（见第 8 节）；如需持续动画，调用 `ui.request_repaint()`；如需在一段时间后再绘制一帧，例如时钟，调用 `ui.request_repaint_after(时长)`。
 3. **一帧内 `ui` 可能运行两次。** 如果一帧处理了输入或布局发生变化，框架会在呈现之前再运行一次 `ui`，使画面与最新状态一致。交互结果只在第一次运行时返回，因此 `if ui.button(…).clicked() { … }` 中的代码只执行一次。`ui` 中的其他代码可能执行两次，因此不要在其中进行与交互无关的计数或累加。
 
 ## 4. 声明组件
@@ -175,7 +175,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | 表格 | `table(&columns, 行数)`，在 `show` 中逐行声明 |
 | 状态 | `progress`、`badge`、`alert`、`spinner`、`kbd`、`empty`、`toast` |
 | 表单 | `field`，可设置 `description`、`error`、`required`；`form` |
-| 弹出层 | `popover`、`dropdown_menu`、`context_menu`、`menu_item`、`submenu`、`dialog`、`drawer`、`alert_dialog` |
+| 弹出层 | `popover`、`hover_card`、`dropdown_menu`、`context_menu`、`menu_item`、`submenu`、`dialog`、`drawer`、`alert_dialog` |
 | 菜单栏 | `menu_bar`、`menu`，其中使用 `menu_item`、`submenu`、`menu_separator`、`menu_label` |
 | 分组 | `card`、`collapsible`、`accordion`、`separator` |
 | 图片、图标 | `image`、`icon` |
@@ -326,6 +326,7 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | 弹出层 | 打开 | 关闭 |
 |---|---|---|
 | `popover(&trigger)`，用 `.side(Side::Top)` 和 `.align(Align::Center)` 设置位置 | 点击触发组件 | 在外部按下、Esc、选中菜单项、`close_popover()` |
+| `hover_card(&trigger)`，位置设置同弹出框 | 指针停留在触发组件上，或键盘焦点移到触发组件 | 指针离开触发组件和卡片、Esc、在外部按下 |
 | `dropdown_menu(&trigger)` | 点击触发组件 | 选中一项、再次点击触发组件、在外部按下、Esc |
 | `context_menu(&target)` | 在目标上按次键 | 选中一项、在外部按下、Esc |
 | `dialog(key)` | `open_dialog(key)` | `close_dialog(key)`、Esc、点击遮罩 |
@@ -359,7 +360,7 @@ fn delete(ui: &mut Ui<'_>, items: &mut Vec<String>, trash: &mut Vec<String>) {
 
 如需提示消息持续显示到某项工作结束，添加 `.persistent()` 并指定 `.key(…)`，工作结束时调用 `ui.close_toast(key)` 关闭。
 
-提示消息显示在右下角，最新一条在最前，其后露出前两条。指针悬停在堆叠上时，堆叠展开并完整显示每一条。`ui.set_toast_position(ToastPosition::TopCenter)` 将提示消息移到六个位置中的另一个。
+提示消息显示在右下角，最新一条在最前，其后露出前两条。指针悬停在堆叠上时，堆叠展开并完整显示每一条。`ui.set_toast_position(ToastPosition::TopCenter)` 将提示消息移到六个位置中的另一个。提示消息会自动避开安全区和集成标题栏；如果应用自己绘制了边栏，例如无边框窗口中的标题栏，用 `ui.set_toast_insets(edges)` 让提示消息也避开它，`edges` 表示它从窗口各边向内延伸多远。
 
 ## 8. 后台任务
 
