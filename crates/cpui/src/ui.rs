@@ -1582,13 +1582,14 @@ impl<'a> Ui<'a> {
             shrink,
             ..
         } = spec;
-        let s = &self.ctx.strings[text.start as usize..text.end as usize];
+        let ctx = &mut *self.ctx;
+        let s = &ctx.strings[text.start as usize..text.end as usize];
         let width = |s: &str| self.renderer.font_system().measure(face, s);
         let m = self.renderer.font_system().metrics(face);
         let metrics = LineBox::new(&m, face.size, spec.line_height);
         // Minimum width: the widest unbreakable unit when wrapping, the ellipsis when truncating.
         let (content, min) = if wrap {
-            let (w, min) = crate::wrap::measure(s, width);
+            let (w, min) = ctx.labels.widths(face, s, || crate::wrap::measure(s, width));
             (w.ceil(), Some(min.ceil()))
         } else {
             (
