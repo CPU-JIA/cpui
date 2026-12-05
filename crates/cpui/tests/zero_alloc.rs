@@ -80,39 +80,6 @@ fn count() {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
-#[test]
-fn blending_an_unscaled_capture_does_not_allocate() {
-    use cpui_render::{Capture, Renderer};
-
-    let mut renderer = Renderer::offscreen(32.0, 24.0, 1.0, Color::hex(0)).unwrap();
-    let mut saved = Capture::default();
-    renderer.draw(|frame| {
-        let rect = Rect::new(4.0, 3.0, 24.0, 18.0);
-        frame.rounded(rect, 3.0, Color::hex(0x4080c0));
-        frame.capture_into(rect, &mut saved);
-    });
-    for _ in 0..3 {
-        renderer.invalidate();
-        renderer.draw(|frame| frame.blend(&saved, 3.0, 0.5, 1.0));
-    }
-
-    ALLOCATIONS.with(|n| n.set(0));
-    let mut drawn = true;
-    COUNTING.with(|on| on.set(true));
-    for i in 0..16 {
-        renderer.invalidate();
-        drawn &= renderer.draw(|frame| frame.blend(&saved, 3.0, i as f32 / 16.0, 1.0));
-    }
-    COUNTING.with(|on| on.set(false));
-
-    assert!(drawn);
-    assert_eq!(
-        ALLOCATIONS.with(Cell::get),
-        0,
-        "unscaled capture blending allocates"
-    );
-}
-
 #[derive(Default)]
 struct Everything {
     count: u32,
@@ -125,6 +92,7 @@ struct Everything {
     selected: Option<u32>,
     sort: Option<cpui::Sort>,
     city: usize,
+    card: cpui_render::Capture,
 }
 
 const CITIES: [(usize, &str); 4] = [(0, "北京"), (1, "Berlin"), (2, "Lisbon"), (3, "Oslo")];
@@ -215,6 +183,7 @@ impl App for Everything {
             self.input = ui.text_input(&mut self.name).placeholder("输入文字").response().rect();
             ui.combobox(&mut self.city, &CITIES).placeholder("城市");
         });
+        ui.custom_area(7, Sizing::Fixed(200.0), Sizing::Fixed(80.0)).opaque();
         ui.scroll().style(Style::column().w_fill().h(120.0)).children(|ui| {
             for i in 0..20 {
                 ui.text(format_args!("滚动区域第 {i} 行"));
@@ -223,16 +192,15 @@ impl App for Everything {
         ui.list(1000).row_height(24.0).style(Style::column().fill()).show(|ui, i| {
             ui.button(format_args!("第 {i} 行"));
         });
-        ui.custom_area(7, Sizing::Fixed(200.0), Sizing::Fixed(80.0)).opaque();
     }
 
     fn paint(&mut self, _key: u32, frame: &mut Frame<'_>, rect: Rect) {
         frame.rect(rect, Color::hex(0x202020));
-        frame.rounded(
-            Rect::new(rect.x + 10.0, rect.y + 10.0, 50.0, 30.0),
-            4.0,
-            Color::hex(0x3080ff),
-        );
+        let card = Rect::new(rect.x + 10.0, rect.y + 10.0, 50.0, 30.0);
+        frame.rounded(card, 4.0, Color::hex(0x3080ff));
+        // Faded at its own size, as a dialog is.
+        frame.capture_into(card, &mut self.card);
+        frame.blend(&self.card, 4.0, 0.5, 1.0);
     }
 }
 
