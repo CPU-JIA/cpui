@@ -3,7 +3,7 @@
 
 #![allow(unsafe_code)]
 
-use super::{lerp, lerp_alpha, mix, mix_alpha};
+use super::{Falloff, lerp, lerp_alpha, mix, mix_alpha};
 
 /// Defines a span function in both builds.
 macro_rules! wide {
@@ -44,6 +44,25 @@ wide! {
     fn mix_span_alpha(row: &mut [u32], color: u32, sa: u32) {
         for p in row {
             *p = mix_alpha(*p, color, sa);
+        }
+    }
+}
+
+wide! {
+    /// [`mix`]es `color` into `row`, whose first pixel is column `x`, as strong as `falloff`
+    /// there. No branch on the opacity, to allow vectorizing: alpha 0 changes nothing.
+    fn mix_falloff(row: &mut [u32], x: i32, falloff: Falloff, color: u32) {
+        for (i, p) in row.iter_mut().enumerate() {
+            *p = mix(*p, color, falloff.at(x + i as i32));
+        }
+    }
+}
+
+wide! {
+    /// [`mix_alpha`]s `color` into `row` as [`mix_falloff`] [`mix`]es it.
+    fn mix_falloff_alpha(row: &mut [u32], x: i32, falloff: Falloff, color: u32) {
+        for (i, p) in row.iter_mut().enumerate() {
+            *p = mix_alpha(*p, color, falloff.at(x + i as i32));
         }
     }
 }

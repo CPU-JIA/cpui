@@ -290,3 +290,58 @@ fn a_stack_draws_a_plain_box_over_what_comes_before_it() {
     assert_eq!(pixel(50, 50), 0x33_7aeb);
     assert!((120..180).all(|y| (0..120).all(|x| pixel(x, y) == 0x33_7aeb)));
 }
+
+#[test]
+fn kept_label_layouts_match_fresh_ones_as_labels_change() {
+    #[derive(Clone, Copy)]
+    struct Labels {
+        first: &'static str,
+        width: i32,
+        clamp: u32,
+        swap: bool,
+    }
+    impl App for Labels {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().gap(4).children(|ui| {
+                let mut texts = [self.first, "AV kerning and trailing spaces  "];
+                if self.swap {
+                    texts.swap(0, 1);
+                }
+                ui.text(texts[0]).w(self.width);
+                ui.text(texts[1]).text_sm().w(self.width + 15).line_clamp(self.clamp);
+                // The same label at another width, in fewer lines.
+                ui.text(self.first).w(self.width + 80);
+            });
+        }
+    }
+    let mut kept = Context::new(Theme::light());
+    let mut out = Offscreen::new(240.0, 200.0, 1.0).unwrap();
+    let mut fresh = Offscreen::new(240.0, 200.0, 1.0).unwrap();
+    // Each step changes one thing: the text, the width, the line clamp, the order.
+    for (first, width, clamp, swap) in [
+        ("第一段中文说明文字，换行", 62, 3, false),
+        ("第二段中文说明文字，换行", 62, 3, false),
+        ("第二段中文说明文字，换行", 110, 3, false),
+        ("第二段中文说明文字，换行", 110, 1, false),
+        ("第二段中文说明文字，换行", 110, 1, true),
+    ] {
+        let mut labels = Labels {
+            first,
+            width,
+            clamp,
+            swap,
+        };
+        kept.frame(&mut out, &mut labels);
+        Context::new(Theme::light()).frame(&mut fresh, &mut labels);
+        let case = (first, width, clamp, swap);
+        assert!(out.snapshot().pixels == fresh.snapshot().pixels, "{case:?}");
+        let nodes = kept.accessibility().nodes;
+        let heights: Vec<f64> = (nodes.iter())
+            .filter(|(_, n)| n.value() == Some(first))
+            .filter_map(|(_, n)| n.bounds().map(|b| b.height()))
+            .collect();
+        if !swap {
+            assert!(heights[0] > heights[1], "{case:?}: {heights:?}");
+        }
+    }
+}
