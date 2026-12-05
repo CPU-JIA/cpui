@@ -1,0 +1,67 @@
+Windows default release, 3 alternating A/B rounds, no concurrent builds
+round=1 variant=baseline
+shadow-1: 11.437 12.347
+shadow-800: 60.263 65.735
+frame-cards-shadow: 72.640 77.332
+frame-cards-only: 12.560 13.844
+text-cjk-steady: 8.324 9.706
+text-cjk-unique: 9.841 11.309
+text-cjk-edited: 15.935 16.693
+text-cjk-resize: 15.664 19.041
+text-mixed: 7.123 7.680
+text-latin: 8.489 12.169
+round=1 variant=pr210
+shadow-1: 1.135 1.326
+shadow-800: 23.602 26.732
+frame-cards-shadow: 37.315 40.054
+frame-cards-only: 12.842 13.947
+text-cjk-steady: 0.419 0.475
+text-cjk-unique: 0.486 0.502
+text-cjk-edited: 16.615 18.190
+text-cjk-resize: 11.530 15.190
+text-mixed: 0.504 0.550
+text-latin: 0.374 0.394
+round=2 variant=pr210
+shadow-1: 1.141 1.393
+shadow-800: 23.906 29.368
+frame-cards-shadow: 36.959 40.766
+frame-cards-only: 12.588 13.905
+text-cjk-steady: 0.407 0.412
+text-cjk-unique: 0.457 0.544
+text-cjk-edited: 16.497 18.240
+text-cjk-resize: 11.240 12.157
+text-mixed: 0.333 0.368
+text-latin: 0.353 0.389
+round=2 variant=baseline
+shadow-1: 11.582 12.429
+shadow-800: 60.424 66.242
+frame-cards-shadow: 72.731 78.215
+frame-cards-only: 12.889 14.944
+text-cjk-steady: 8.319 9.310
+text-cjk-unique: 9.649 11.740
+text-cjk-edited: 15.782 16.609
+text-cjk-resize: 15.415 17.360
+text-mixed: 7.144 7.755
+text-latin: 8.582 9.198
+round=3 variant=baseline
+shadow-1: 11.453 12.767
+shadow-800: 60.083 64.080
+frame-cards-shadow: 72.632 78.097
+frame-cards-only: 13.358 18.280
+text-cjk-steady: 8.872 9.939
+text-cjk-unique: 9.862 12.388
+text-cjk-edited: 16.219 19.281
+text-cjk-resize: 15.582 17.964
+text-mixed: 7.337 9.450
+text-latin: 8.616 9.714
+round=3 variant=pr210
+shadow-1: 1.136 1.234
+shadow-800: 25.494 32.895
+frame-cards-shadow: 38.407 44.226
+frame-cards-only: 13.106 14.560
+text-cjk-steady: 0.400 0.479
+text-cjk-unique: 0.474 0.552
+text-cjk-edited: 16.937 19.066
+text-cjk-resize: 11.417 12.851
+text-mixed: 0.333 0.357
+text-latin: 0.354 0.379
