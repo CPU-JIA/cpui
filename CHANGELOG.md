@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- The English and Chinese guides describe key and modifier mapping for native accelerator adapters, including unsupported keys and registration errors. (#205)
 - `Ui::request_repaint_after` draws a frame once a delay has passed and none before it, for a clock or a time such as "5 min ago", instead of drawing every frame. (#204)
 - `Ui::hover_card` shows rich content, such as a person's details, while the pointer rests on a trigger or the keyboard focuses it, and stays open while the pointer moves into it. (#204)
 - `Ui::set_toast_insets` keeps toasts clear of bars the app draws along the edges of the window, such as a title bar of its own. (#204)
