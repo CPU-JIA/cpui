@@ -78,10 +78,10 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn scroll_to_end(&mut self, area: &Response) {
+        // The layout of this pass takes it, and lays out again only if it moves.
         if !self.ctx.end_requests.contains(&area.id) {
             self.ctx.end_requests.push(area.id);
         }
-        self.ctx.relayout = true;
     }
 
     pub(crate) fn scroll_area<R>(&mut self, style: Style, f: impl FnOnce(&mut Ui<'a>) -> R) -> R {
@@ -122,6 +122,9 @@ impl<'a> Ui<'a> {
         } else if ctx.active == Some(thumb) && track > len {
             let t = ((at - state.grab) / (track - len)).clamp(0.0, 1.0);
             state.offset = t * (state.extent - state.viewport);
+            let dragged = *state;
+            ctx.stop_scrolling(id);
+            return dragged;
         }
         *state
     }
