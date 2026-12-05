@@ -326,6 +326,29 @@ fn corner_radius(radii: [f32; 4], left: bool, top: bool) -> f32 {
     }
 }
 
+/// How strong a soft shadow is along one row, at each column.
+#[derive(Clone, Copy)]
+pub(super) struct Falloff {
+    area: IRect,
+    radius: f32,
+    blur: f32,
+    /// The shadow color's alpha.
+    strength: f32,
+    /// The middle of the row's pixels.
+    y: f32,
+}
+
+impl Falloff {
+    /// The opacity (0–255) at column `x`.
+    #[inline(always)]
+    pub(super) fn at(self, x: i32) -> u32 {
+        let d = rounded_distance(self.area, self.radius, x as f32 + 0.5, self.y);
+        // Smoothstep: half strength at the edge.
+        let u = ((d / self.blur + 1.0) / 2.0).clamp(0.0, 1.0);
+        (self.strength * (1.0 - u * u * (3.0 - 2.0 * u))) as u32
+    }
+}
+
 /// Signed distance to the rounded rectangle's edge, negative inside.
 #[inline(always)]
 fn rounded_distance(area: IRect, r: f32, px: f32, py: f32) -> f32 {
@@ -442,6 +465,15 @@ pub(crate) fn stroke_area(shapes: &[Stroke], width: f32, scale: f32) -> Option<I
         y1: a.y1.max(b.y1),
     })
 }
+
+/// Shorter spans of a shadow row blend pixel by pixel: finding their constant part costs more
+/// than it saves. As measured, that is below about 256 pixels on 64-bit ARM, and below 32 on
+/// x86-64, where each pixel costs more.
+const SHADOW_SPAN: i32 = if cfg!(target_arch = "aarch64") {
+    256
+} else {
+    32
+};
 
 /// A shape with precomputed data, avoiding per-pixel trigonometry.
 struct Prepared {
@@ -1024,42 +1056,37 @@ impl Canvas<'_> {
 
         let middle = (area.x0 as f32 + (area.x1 - area.x0) as f32 / 2.0).floor() as i32;
         for y in v.y0..v.y1 {
-            let py = y as f32 + 0.5;
-            let opacity = |x| {
-                let d = rounded_distance(area, r, x as f32 + 0.5, py);
-                // Smoothstep: half strength at the edge.
-                let u = ((d / blur + 1.0) / 2.0).clamp(0.0, 1.0);
-                (strength * (1.0 - u * u * (3.0 - 2.0 * u))) as u32
+            let falloff = Falloff {
+                area,
+                radius: r,
+                blur,
+                strength,
+                y: y as f32 + 0.5,
             };
-            let blend = |p: u32, a: u32| {
-                if alpha {
-                    mix_alpha(p, color, a)
-                } else {
-                    mix(p, color, a)
-                }
-            };
-
+            let opacity = |x| falloff.at(x);
             for (start, end) in uncovered(v, covered, y) {
-                if end - start < 32 || blur <= 0.0 {
-                    for (x, pixel) in (start..end).zip(self.span(y, start, end)) {
-                        *pixel = blend(*pixel, opacity(x));
+                // Along a row, the opacity rises toward the middle of the shadow and falls after
+                // it: two binary searches find the part at its peak, which blends as one span.
+                let (first, last) = match end - start >= SHADOW_SPAN && blur > 0.0 {
+                    true => {
+                        let center = middle.clamp(start, end - 1);
+                        let peak = opacity(center);
+                        let first = shadow_partition(start, center, |x| opacity(x) < peak);
+                        let last = shadow_partition(center + 1, end, |x| opacity(x) == peak);
+                        let row = self.span(y, first, last);
+                        match alpha {
+                            true => wide::mix_span_alpha(row, color, peak),
+                            false => wide::mix_span(row, color, peak),
+                        }
+                        (first, last)
                     }
-                    continue;
-                }
-                // Coverage increases toward the center and decreases away from it. Find the
-                // constant part, including flat blurred edges, and blend it as one span.
-                let center = middle.clamp(start, end - 1);
-                let peak = opacity(center);
-                let first = shadow_partition(start, center, |x| opacity(x) < peak);
-                let last = shadow_partition(center + 1, end, |x| opacity(x) == peak);
-                if alpha {
-                    wide::mix_span_alpha(self.span(y, first, last), color, peak);
-                } else {
-                    wide::mix_span(self.span(y, first, last), color, peak);
-                }
+                    false => (end, end),
+                };
                 for (from, to) in [(start, first), (last, end)] {
-                    for (x, pixel) in (from..to).zip(self.span(y, from, to)) {
-                        *pixel = blend(*pixel, opacity(x));
+                    let row = self.span(y, from, to);
+                    match alpha {
+                        true => wide::mix_falloff_alpha(row, from, falloff, color),
+                        false => wide::mix_falloff(row, from, falloff, color),
                     }
                 }
             }
@@ -1471,7 +1498,7 @@ fn uncovered(v: IRect, covered: Option<Covered>, y: i32) -> [(i32, i32); 2] {
     [(v.x0, left_end), (right_start, v.x1)]
 }
 
-/// Returns the first column where a true-to-false predicate stops being true.
+/// Returns the first column of `start..end` where `test`, true and then false along it, is false.
 fn shadow_partition(mut start: i32, mut end: i32, test: impl Fn(i32) -> bool) -> i32 {
     while start < end {
         let middle = start + (end - start) / 2;

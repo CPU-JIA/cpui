@@ -38,6 +38,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- Soft shadows blend the part of each row at full strength in one go, and on x86-64 the rest with AVX2 where the processor has it: at 2×, a shadow the size of the window draws in about 1.1 ms instead of 3 on Apple silicon and 11 on x86-64, where a frame of 800 small cards with shadows also takes 31 ms instead of 66. (#210)
 - Scrolling content covered largely by shadows copies the pixels already drawn at any display scale, such as 1.25×, 1.5× and 3×, not only at 1×, 2× and 4×: on a 3.25× phone screen, a frame of a scrolling feed of cards takes about 0.9 ms instead of 2.1. (#190)
 - A transparent window or offscreen target redraws only what changed, and draws it once instead of twice, so it costs about as much as an opaque one: at 1920 × 1080 and 2×, changing one label takes 0.2 ms instead of 31 ms. (#175)
 - A mouse wheel scrolls smoothly: each notch eases over 125 ms instead of jumping, notches in a row add up, and a press stops the scrolling where it is. Trackpads scroll as before, and with the theme's `motion` at 0 a notch jumps. (#200)
