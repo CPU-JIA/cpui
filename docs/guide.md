@@ -666,6 +666,69 @@ fn menus(ui: &mut Ui<'_>) {
 }
 ```
 
+### Native accelerators
+
+Tray menus and global hotkey libraries can adapt a `Shortcut` by reading its `mods` and
+`key` fields. `Shortcut`'s `Display` implementation produces a label for the interface.
+For registration, translate each field into the native library's key and modifier types.
+
+The following names follow `Shortcut::parse`. An adapter can use them as intermediate
+names, then translate them to the spelling or key code required by its native library.
+
+| CPUI key | Name |
+|---|---|
+| `KeyCode::Char(c)` | The lowercase character before Shift is applied, such as `a` or `1` |
+| `KeyCode::Named(Key::Backspace)`, `Delete`, `Insert` | `backspace`, `delete`, `insert` |
+| `KeyCode::Named(Key::Left)`, `Right`, `Up`, `Down` | `left`, `right`, `up`, `down` |
+| `KeyCode::Named(Key::Home)`, `End`, `PageUp`, `PageDown` | `home`, `end`, `pageup`, `pagedown` |
+| `KeyCode::Named(Key::Enter)`, `Tab`, `Space`, `Escape` | `enter`, `tab`, `space`, `escape` |
+| `KeyCode::Named(Key::F1)` through `KeyCode::Named(Key::F12)` | `f1` through `f12` |
+
+`esc` and `return` are accepted aliases for `escape` and `enter`. Keep Shift in `mods.shift`,
+including for letters. Punctuation and non-ASCII characters need the native library's
+keyboard-layout mapping when it registers physical keys.
+
+| CPUI modifier | Native meaning |
+|---|---|
+| `mods.ctrl` | Control |
+| `mods.alt` | Alt, called Option on Apple platforms |
+| `mods.shift` | Shift |
+| `mods.cmd` | Command on Apple platforms. Report it as unsupported on other platforms. |
+
+`Shortcut::command` and `Shortcut::parse("mod-…")` resolve the platform's command modifier
+into these fields. A native library's `platform` modifier may have its own rules, so check
+that it selects the same key. Windows/Super shortcuts can be exposed through an adapter's
+native-string API, alongside its `Shortcut` API.
+
+```rust
+use cpui::{Key, KeyCode, Shortcut};
+
+let shortcut = Shortcut::parse("ctrl-shift-left").unwrap();
+assert_eq!(shortcut.key, KeyCode::Named(Key::Left));
+assert!(shortcut.mods.ctrl && shortcut.mods.shift);
+
+let letter = Shortcut::parse("mod-shift-s").unwrap();
+assert_eq!(letter.key, KeyCode::Char('s'));
+assert_eq!(letter, Shortcut::command('s').shift());
+# for name in [
+#     "backspace", "delete", "insert", "left", "right", "up", "down", "home", "end",
+#     "pageup", "pagedown", "enter", "tab", "space", "escape", "f1", "f2", "f3", "f4",
+#     "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
+# ] {
+#     assert!(matches!(Shortcut::parse(name).unwrap().key, KeyCode::Named(_)));
+# }
+# assert_eq!(Shortcut::parse("esc"), Shortcut::parse("escape"));
+# assert_eq!(Shortcut::parse("return"), Shortcut::parse("enter"));
+```
+
+Match `KeyCode::Named(key)` with a wildcard arm because `Key` is `#[non_exhaustive]`.
+Report unknown variants and the editing actions `WordLeft`, `WordRight`, `SelectAll`,
+`Copy` and `Cut` as unsupported. Bind the shortcut that produces an editing action, such
+as `mod-a` for Select All. Return a registration error for unsupported keys or modifiers
+and propagate failures from the native library, including reserved or already registered
+shortcuts. An adapter's native-string entry point should validate with that library and
+return its errors too, so applications can explicitly request keys CPUI cannot represent.
+
 ### Multiple windows
 
 An app can open several windows, which share one `App`. Each window calls `ui` when it draws a

@@ -537,6 +537,63 @@ fn menus(ui: &mut Ui<'_>) {
 }
 ```
 
+### 原生快捷键
+
+托盘菜单和全局热键库可以读取 `Shortcut` 的 `mods` 和 `key` 字段来适配快捷键。
+`Shortcut` 的 `Display` 实现生成界面上的显示标签。注册时，将各字段转换为原生库的按键和修饰键类型。
+
+下表的名称与 `Shortcut::parse` 一致。适配层可以用它们作为中间名称，再转换为原生库要求的拼写或键码。
+
+| CPUI 按键 | 名称 |
+|---|---|
+| `KeyCode::Char(c)` | 应用 Shift 之前的小写字符，例如 `a` 或 `1` |
+| `KeyCode::Named(Key::Backspace)`、`Delete`、`Insert` | `backspace`、`delete`、`insert` |
+| `KeyCode::Named(Key::Left)`、`Right`、`Up`、`Down` | `left`、`right`、`up`、`down` |
+| `KeyCode::Named(Key::Home)`、`End`、`PageUp`、`PageDown` | `home`、`end`、`pageup`、`pagedown` |
+| `KeyCode::Named(Key::Enter)`、`Tab`、`Space`、`Escape` | `enter`、`tab`、`space`、`escape` |
+| `KeyCode::Named(Key::F1)` 至 `KeyCode::Named(Key::F12)` | `f1` 至 `f12` |
+
+`esc` 和 `return` 分别是 `escape` 和 `enter` 的别名。Shift 保留在 `mods.shift` 中，字母键也如此。
+原生库注册物理按键时，标点和非 ASCII 字符需要通过该库的键盘布局映射来转换。
+
+| CPUI 修饰键 | 原生含义 |
+|---|---|
+| `mods.ctrl` | Control |
+| `mods.alt` | Alt，在 Apple 平台上称为 Option |
+| `mods.shift` | Shift |
+| `mods.cmd` | Apple 平台上的 Command。在其他平台上报告不支持。 |
+
+`Shortcut::command` 和 `Shortcut::parse("mod-…")` 已将平台的命令修饰键解析到这些字段中。
+原生库的 `platform` 修饰键可能有自己的规则，适配时需核对它是否选中了同一个键。
+适配层可以同时提供接收 `Shortcut` 和原生字符串的入口，通过后者支持 Windows/Super 快捷键。
+
+```rust
+use cpui::{Key, KeyCode, Shortcut};
+
+let shortcut = Shortcut::parse("ctrl-shift-left").unwrap();
+assert_eq!(shortcut.key, KeyCode::Named(Key::Left));
+assert!(shortcut.mods.ctrl && shortcut.mods.shift);
+
+let letter = Shortcut::parse("mod-shift-s").unwrap();
+assert_eq!(letter.key, KeyCode::Char('s'));
+assert_eq!(letter, Shortcut::command('s').shift());
+# for name in [
+#     "backspace", "delete", "insert", "left", "right", "up", "down", "home", "end",
+#     "pageup", "pagedown", "enter", "tab", "space", "escape", "f1", "f2", "f3", "f4",
+#     "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
+# ] {
+#     assert!(matches!(Shortcut::parse(name).unwrap().key, KeyCode::Named(_)));
+# }
+# assert_eq!(Shortcut::parse("esc"), Shortcut::parse("escape"));
+# assert_eq!(Shortcut::parse("return"), Shortcut::parse("enter"));
+```
+
+匹配 `KeyCode::Named(key)` 时保留通配分支，因为 `Key` 标有 `#[non_exhaustive]`。
+对未知变体，以及 `WordLeft`、`WordRight`、`SelectAll`、`Copy`、`Cut` 这些编辑动作，报告不支持。
+绑定产生编辑动作的快捷键，例如用 `mod-a` 触发全选。遇到不支持的按键或修饰键时返回注册错误，
+并传递原生库的失败信息，包括系统保留或已被注册的快捷键。适配层的原生字符串入口也应由原生库验证，
+并返回其错误，使应用能明确请求 CPUI 尚不能表达的按键。
+
 ### 多窗口
 
 一个应用可以打开多个窗口，它们共用同一个 `App`。每个窗口绘制一帧时调用 `ui`，`ui.window()` 返回当前正在构建的窗口。每个窗口有各自的焦点、滚动位置和过渡动画。一个窗口处理输入后，其他窗口随之重新构建，使共用的状态在各窗口中保持一致。主题和深浅色对所有窗口生效。
