@@ -4,14 +4,12 @@
 #[cfg(any(windows, test))]
 const MAX_BYTES: u64 = 256 * 1024 * 1024;
 
-const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
-
 /// An image on the clipboard, such as a screenshot or an image copied in a browser, as PNG. Read
 /// it with [`Ui::clipboard_image`](crate::Ui::clipboard_image), and copy one with
 /// [`Ui::copy_image`](crate::Ui::copy_image).
 ///
 /// Upload [`png`](Self::png) as it is, or decode it to show it with
-/// [`Bitmap::from_png`](crate::Bitmap), which needs the `png` feature.
+/// [`Bitmap::from_png`](crate::Bitmap::from_png).
 ///
 /// # Examples
 ///
@@ -99,37 +97,17 @@ impl ClipboardImage {
     /// ```
     pub fn from_png(png: impl Into<Vec<u8>>) -> Option<ClipboardImage> {
         let mut png = png.into();
-        let be = |png: &[u8], at: usize| -> Option<usize> {
-            let bytes = png.get(at..at.checked_add(4)?)?;
-            Some(u32::from_be_bytes(bytes.try_into().ok()?) as usize)
-        };
-        if png.get(..8)? != PNG_SIGNATURE || png.get(12..16)? != b"IHDR" {
-            return None;
-        }
-        let (width, height) = (be(&png, 16)? as u32, be(&png, 20)? as u32);
-        // Chunks: length, type, data and checksum, up to the end chunk.
-        let mut at: usize = 8;
-        loop {
-            let end = at.checked_add(12)?.checked_add(be(&png, at)?)?;
-            if end > png.len() {
-                return None;
-            }
-            if &png[at + 4..at + 8] == b"IEND" {
-                png.truncate(end);
-                break;
-            }
-            at = end;
-        }
-        (width > 0 && height > 0).then_some(ClipboardImage { width, height, png })
+        let (width, height, length) = cpui_render::png::extent(&png)?;
+        png.truncate(length);
+        Some(ClipboardImage { width, height, png })
     }
 
     /// An image of `bitmap`, encoded as PNG, to copy with
-    /// [`Ui::copy_image`](crate::Ui::copy_image). Needs the `png` feature.
+    /// [`Ui::copy_image`](crate::Ui::copy_image).
     ///
     /// # Examples
     ///
     /// ```
-    /// # #[cfg(feature = "png")]
     /// # cpui::doctest::show(move |ui| {
     /// let swatch = cpui::Bitmap::from_rgba(2, 1, vec![37, 99, 235, 255, 255, 255, 255, 255]);
     /// if ui.button("Copy swatch").clicked()
@@ -139,7 +117,6 @@ impl ClipboardImage {
     /// }
     /// # });
     /// ```
-    #[cfg(feature = "png")]
     pub fn from_bitmap(bitmap: &crate::Bitmap) -> Option<ClipboardImage> {
         let (width, height) = bitmap.size();
         ClipboardImage::from_rgba(width, height, bitmap.rgba().to_vec())
@@ -147,26 +124,13 @@ impl ClipboardImage {
 
     /// Encodes `width` × `height` non-premultiplied RGBA pixels, without alpha when all are
     /// opaque.
-    #[cfg(any(windows, test, feature = "png"))]
     pub(crate) fn from_rgba(width: u32, height: u32, rgba: Vec<u8>) -> Option<ClipboardImage> {
-        let opaque = rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255);
-        let (color, pixels) = match opaque {
-            true => {
-                let rgb = rgba.as_chunks::<4>().0.iter().flat_map(|&[r, g, b, _]| [r, g, b]);
-                (png::ColorType::Rgb, rgb.collect())
-            }
-            false => (png::ColorType::Rgba, rgba),
-        };
-        let mut png = Vec::new();
-        let mut encoder = png::Encoder::new(&mut png, width, height);
-        encoder.set_color(color);
-        encoder.set_depth(png::BitDepth::Eight);
-        // Read on a paste: speed over a slightly smaller file.
-        encoder.set_compression(png::Compression::Fast);
-        let mut writer = encoder.write_header().ok()?;
-        writer.write_image_data(&pixels).ok()?;
-        writer.finish().ok()?;
-        Some(ClipboardImage { width, height, png })
+        let size = (width as usize).checked_mul(height as usize)?.checked_mul(4)?;
+        (size == rgba.len() && size > 0).then(|| ClipboardImage {
+            width,
+            height,
+            png: cpui_render::png::encode(width, height, &rgba),
+        })
     }
 }
 

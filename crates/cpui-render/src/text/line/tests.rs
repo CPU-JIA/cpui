@@ -19,7 +19,8 @@ fn only_text_that_needs_it_is_complex() {
     for letters in ["Hello", "中文和English", "Привет", "γειά", "é"] {
         assert!(is_complex(letters), "{letters}");
     }
-    for complex in ["שלום", "مرحبا", "1\u{200F}2", "नमस्ते", "١٢٣"] {
+    for complex in ["שלום", "مرحبا", "1\u{200F}2", "नमस्ते", "١٢٣", "ที่", "ດີ"]
+    {
         assert!(is_complex(complex), "{complex}");
     }
 }
@@ -257,9 +258,9 @@ fn word_shaping_preserves_context_sensitive_pieces() {
     let kind = FontKind::Ui;
     let style = FontStyle::default();
     for (text, script, dir) in [
-        ("بب بب", Script::Arabic, Direction::Rtl),
-        ("ก่าก ก่าก", Script::Thai, Direction::Ltr),
-        ("A\u{301} V", Script::Latin, Direction::Ltr),
+        ("بب بب", Script::ARABIC, Direction::Rtl),
+        ("ก่าก ก่าก", Script::THAI, Direction::Ltr),
+        ("A\u{301} V", Script::LATIN, Direction::Ltr),
     ] {
         let actual = cache.line(kind, style, 20.0, text, Some(dir));
         let mut expected = Placement {
@@ -285,23 +286,16 @@ fn word_shaping_preserves_context_sensitive_pieces() {
         };
         assert_eq!(*found_script, script);
         let rtl = dir.is_rtl();
-        let direction = if rtl {
-            ShapeDirection::RightToLeft
-        } else {
-            ShapeDirection::LeftToRight
-        };
-        let mut reference = ShapeContext::new();
+        let mut reference = Shaper::default();
         let face = cache.fonts.face(*slot).unwrap();
-        let shape = WordStyle {
+        let settings = Settings {
             slot: *slot,
-            script,
-            ligatures: 1,
             optical: face.optical_size(20.0),
+            script,
+            rtl,
+            ligatures: true,
         };
-        let mut whole = shape_clusters(&mut reference, face, shape, direction, 20.0, text);
-        if rtl {
-            whole.clusters.reverse();
-        }
+        let whole = shape_clusters(&mut reference, face, settings, 20.0, text);
         cache.place_clusters(&mut expected, &whole, (0, *slot, rtl), (1.0, 0.0));
         assert_eq!(actual.width, expected.pen, "{text:?}");
         assert_eq!(actual.glyphs, expected.line.glyphs, "{text:?}");

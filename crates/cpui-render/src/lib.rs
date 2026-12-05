@@ -1,4 +1,4 @@
-//! The rendering layer: rasterizes glyphs with swash and composes frames on the CPU.
+//! The rendering layer: shapes text, rasterizes glyphs and composes frames on the CPU.
 //!
 //! [`Renderer`] loads fonts and presents frames, drawn through [`Frame`]. Coordinates are logical
 //! pixels, scaled by [`Renderer::scale`]. Colors are non-premultiplied sRGB, packed as
@@ -12,9 +12,12 @@ mod draw;
 mod error;
 mod geometry;
 mod parallel;
+#[doc(hidden)]
+pub mod png;
 mod present;
 mod region;
 mod renderer;
+mod scale;
 mod text;
 mod vector;
 mod wallpaper;
@@ -31,6 +34,8 @@ pub use draw::frame::{Capture, Frame};
 pub use error::Error;
 pub use geometry::Rect;
 pub use renderer::{FontSystem, Renderer, Snapshot};
+#[doc(hidden)]
+pub use scale::scale_rgba;
 pub use text::antialias::{DesktopAntialias, DesktopTextSettings, SubpixelOrder, TextAntialias};
 pub use text::font::{FontKind, FontSet, FontStack, FontWeights};
 pub use text::font_list::{FontFamily, installed_fonts};
@@ -38,6 +43,10 @@ pub use text::font_path::{FontError, FontSpec};
 pub use text::generic::GenericFamily;
 pub use text::line::{Direction, TextCluster};
 pub use text::outline::{OutlineFont, OutlineFonts, OutlineGlyph, OutlineMetrics};
+/// Whether `c` is punctuation that may be squeezed against its neighbour, so that text layout
+/// measures the two together.
+#[doc(hidden)]
+pub use text::squeeze::candidate as squeezable;
 pub use text::{Font, FontWeight, Metrics};
 #[doc(hidden)]
 pub use vector::PathList;
