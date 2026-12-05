@@ -151,6 +151,7 @@ pub struct AppControl<'a> {
 pub(crate) struct Requests {
     pub(crate) open: Vec<(Window, Options)>,
     pub(crate) close: Vec<Window>,
+    pub(crate) focus: Vec<Window>,
     pub(crate) quit: bool,
 }
 
@@ -231,6 +232,26 @@ impl<'a> AppControl<'a> {
     /// ```
     pub fn close_window(&mut self, window: Window) {
         self.requests.close.push(window);
+    }
+
+    /// Brings `window` to the front with the keyboard after `update` returns, restoring it if
+    /// minimized, as [`Ui::focus_window`](crate::Ui::focus_window) does for the current window. A
+    /// window that is not open is ignored. On Wayland it asks for attention instead, and on the
+    /// web and mobile it is ignored.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Window;
+    /// # cpui::doctest::update(|app| {
+    /// let settings = Window::named("settings");
+    /// if app.windows().contains(&settings) {
+    ///     app.focus_window(settings);
+    /// }
+    /// # });
+    /// ```
+    pub fn focus_window(&mut self, window: Window) {
+        self.requests.focus.push(window);
     }
 
     /// Closes all windows and returns from [`run`] or [`run_in_background`] after `update`
@@ -702,7 +723,8 @@ impl Options {
     }
 
     /// Sets whether the window takes the keyboard focus when it opens. One that does not, such
-    /// as a notification, leaves the focus where the user is working.
+    /// as a notification, leaves the focus where the user is working, also when it is opened
+    /// again while open.
     ///
     /// Only Windows and macOS can open a window without focusing it.
     ///

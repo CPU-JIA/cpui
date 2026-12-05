@@ -695,7 +695,8 @@ impl App for Viewer {
 ```
 
 - `ui.open_window(window, options)` opens a window after this frame, or brings it to the front if
-  it is already open. `Window::named(key)` identifies a window by name. For several windows of
+  it is already open, restoring it if minimized; one opened with `Options::focused(false)` is
+  restored without taking the keyboard. `Window::named(key)` identifies a window by name. For several windows of
   the same kind, use `Window::named(("document", number))`.
 - `ui.close_window()` closes the window being built. The program exits when the last window
   closes, unless `App::update` keeps it running (see below). The main window may close before the
@@ -765,7 +766,8 @@ fn main() -> Result<(), cpui::Error> {
 - By default, `update` quits when no window is open, which is why closing the last window ends
   an app. An app that overrides it keeps running until it calls `app.quit()` or `ui.quit()`.
 - `app.open_window(window, options)` opens a window or brings it to the front, and can open
-  `Window::MAIN` again. `app.close_window(window)` closes one.
+  `Window::MAIN` again. `app.close_window(window)` closes one, and `app.focus_window(window)`
+  brings an open window to the front, restoring it if minimized.
 - Closing a window frees its window, renderer and buffers, and closing the last one also frees
   the glyph cache. What the first window learned about the system's fonts stays for later
   windows.
