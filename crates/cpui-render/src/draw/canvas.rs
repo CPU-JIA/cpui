@@ -33,6 +33,16 @@ impl IRect {
         }
     }
 
+    /// Moved by `(dx, dy)`.
+    pub(crate) fn translate(self, (dx, dy): (i32, i32)) -> IRect {
+        IRect {
+            x0: self.x0 + dx,
+            y0: self.y0 + dy,
+            x1: self.x1 + dx,
+            y1: self.y1 + dy,
+        }
+    }
+
     /// May return an empty rectangle.
     pub(crate) fn intersect(self, other: IRect) -> IRect {
         IRect {
@@ -1034,30 +1044,35 @@ impl Canvas<'_> {
         }
     }
 
-    /// Strokes `shapes`; coordinates and `width` are logical pixels.
+    /// Strokes `shapes`, moved by `shift` whole physical pixels; coordinates and `width` are
+    /// logical pixels.
     ///
     /// Each pixel blends once, by its nearest shape, so translucent crossings do not darken.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn stroke(
         &mut self,
         shapes: &[Stroke],
         width: f32,
         scale: f32,
+        shift: (i32, i32),
         color: u32,
         clip: IRect,
         buffers: &mut RasterBuffers,
     ) {
         match self.alpha {
-            true => self.stroke_as::<true>(shapes, width, scale, color, clip, buffers),
-            false => self.stroke_as::<false>(shapes, width, scale, color, clip, buffers),
+            true => self.stroke_as::<true>(shapes, width, scale, shift, color, clip, buffers),
+            false => self.stroke_as::<false>(shapes, width, scale, shift, color, clip, buffers),
         }
     }
 
     /// [`Self::stroke`] with the canvas mode fixed, so that its loops do not branch on it.
+    #[allow(clippy::too_many_arguments)]
     fn stroke_as<const ALPHA: bool>(
         &mut self,
         shapes: &[Stroke],
         width: f32,
         scale: f32,
+        shift: (i32, i32),
         color: u32,
         clip: IRect,
         buffers: &mut RasterBuffers,
@@ -1065,15 +1080,16 @@ impl Canvas<'_> {
         let Some(mut raster) = StrokeRaster::new(shapes, width, scale, buffers) else {
             return;
         };
-        let Some(v) = self.visible(raster.area, clip) else {
+        let Some(v) = self.visible(raster.area.translate(shift), clip) else {
             return;
         };
+        let (dx, dy) = shift;
 
         let alpha = ALPHA;
         for y in v.y0..v.y1 {
             let row = self.row(y, v);
-            raster.row(y, (v.x0, v.x1), |x, cov| {
-                let p = &mut row[(x - v.x0) as usize];
+            raster.row(y - dy, (v.x0 - dx, v.x1 - dx), |x, cov| {
+                let p = &mut row[(x + dx - v.x0) as usize];
                 *p = if alpha {
                     blend_alpha(*p, color, cov)
                 } else {
@@ -1279,17 +1295,19 @@ impl Canvas<'_> {
         }
     }
 
-    /// Fills an antialiased convex polygon (physical pixels, either winding), 4 scanlines per row.
+    /// Fills an antialiased convex polygon (physical pixels, either winding), moved by `shift`
+    /// whole pixels, 4 scanlines per row.
     pub(crate) fn polygon(
         &mut self,
         points: &[(f32, f32)],
+        shift: (i32, i32),
         color: u32,
         clip: IRect,
         cover: &mut Vec<f32>,
     ) {
         match self.alpha {
-            true => self.polygon_as::<true>(points, color, clip, cover),
-            false => self.polygon_as::<false>(points, color, clip, cover),
+            true => self.polygon_as::<true>(points, shift, color, clip, cover),
+            false => self.polygon_as::<false>(points, shift, color, clip, cover),
         }
     }
 
@@ -1297,6 +1315,7 @@ impl Canvas<'_> {
     fn polygon_as<const ALPHA: bool>(
         &mut self,
         points: &[(f32, f32)],
+        shift: (i32, i32),
         color: u32,
         clip: IRect,
         cover: &mut Vec<f32>,
@@ -1314,16 +1333,19 @@ impl Canvas<'_> {
             x1: pixel(x1.ceil()),
             y1: pixel(y1.ceil()),
         };
-        let Some(v) = self.visible(area, clip) else {
+        let Some(v) = self.visible(area.translate(shift), clip) else {
             return;
         };
         cover.clear();
         cover.resize(v.width(), 0.0);
+        // Crossings are found where the points are, before the shift.
+        let (dx, dy) = shift;
+        let (vx0, vx1) = (v.x0 - dx, v.x1 - dx);
         let alpha = ALPHA;
         for y in v.y0..v.y1 {
             cover.fill(0.0);
             for k in 0..4 {
-                let sy = y as f32 + 0.125 + k as f32 * 0.25;
+                let sy = (y - dy) as f32 + 0.125 + k as f32 * 0.25;
                 // A convex polygon spans from the leftmost to the rightmost crossing.
                 let (mut l, mut r) = (f32::MAX, f32::MIN);
                 for (i, &(ax, ay)) in points.iter().enumerate() {
@@ -1337,10 +1359,10 @@ impl Canvas<'_> {
                 if l >= r {
                     continue;
                 }
-                let (from, to) = ((l.floor() as i32).max(v.x0), (r.ceil() as i32).min(v.x1));
+                let (from, to) = ((l.floor() as i32).max(vx0), (r.ceil() as i32).min(vx1));
                 for x in from..to {
                     let part = (r.min(x as f32 + 1.0) - l.max(x as f32)).clamp(0.0, 1.0);
-                    cover[(x - v.x0) as usize] += part * 0.25;
+                    cover[(x - vx0) as usize] += part * 0.25;
                 }
             }
             for (p, &c) in self.row(y, v).iter_mut().zip(cover.iter()) {

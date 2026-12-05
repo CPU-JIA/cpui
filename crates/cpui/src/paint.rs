@@ -98,18 +98,54 @@ fn paint_layer<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, layer:
         }
         let opacity = ctx.opacities[i];
         if opacity < 1.0 {
-            frame.with_opacity(opacity, |frame| paint_node(ctx, frame, app, i));
+            frame.with_opacity(opacity, |frame| paint_moved(ctx, frame, app, i));
         } else {
-            paint_node(ctx, frame, app, i);
+            paint_moved(ctx, frame, app, i);
         }
         i += 1;
     }
 }
 
-fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usize) {
+/// Paints node `i` where it would be unscrolled, moved by the whole physical pixels its scroll
+/// areas move it by, so that it covers the same pixels, moved, and they can be copied.
+fn paint_moved<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usize) {
+    let rect = ctx.tree.nodes[i].rect;
+    let ((x, y), shift) = ctx.tree.drawn[i];
+    if shift == (0, 0) {
+        return paint_node(ctx, frame, app, i, rect, ctx.clips[i]);
+    }
+    let clip = ctx.clips_px[i];
+    // A custom area draws where the app knows it is, so its pixels are not copied.
+    if matches!(ctx.elements[i], Content::Custom { .. }) {
+        return frame.shifted((0, 0), clip, |f| {
+            paint_node(ctx, f, app, i, rect, ctx.clips[i])
+        });
+    }
+    let s = frame.scale();
+    let (x0, y0, x1, y1) = clip;
+    let (dx, dy) = shift;
+    let unscrolled = Rect::new(x, y, rect.w, rect.h);
+    let within = Rect::new(
+        (x0 - dx) as f32 / s,
+        (y0 - dy) as f32 / s,
+        (x1 - x0) as f32 / s,
+        (y1 - y0) as f32 / s,
+    );
+    frame.shifted(shift, clip, |f| {
+        paint_node(ctx, f, app, i, unscrolled, within)
+    });
+}
+
+fn paint_node<A: App>(
+    ctx: &Context,
+    frame: &mut Frame<'_>,
+    app: &mut A,
+    i: usize,
+    rect: Rect,
+    clip: Rect,
+) {
     let theme = ctx.ink(i);
-    let node = &ctx.tree.nodes[i];
-    let (style, rect, clip) = (&node.style, node.rect, ctx.clips[i]);
+    let style = &ctx.tree.nodes[i].style;
     let visible = clip.intersect(rect);
     if !ctx.based[i] {
         decorate(frame, style, rect, clip);
@@ -596,6 +632,33 @@ pub(crate) fn baseline_of(frame: &Frame<'_>, top: f32, m: &cpui_render::Metrics,
 pub(crate) fn round_half_up(v: f32) -> f32 {
     let floor = v.floor();
     if v - floor >= 0.5 { floor + 1.0 } else { floor }
+}
+
+/// Physical pixel edges `(x0, y0, x1, y1)`.
+pub(crate) type Pixels = (i32, i32, i32, i32);
+
+/// The physical pixels `rect` fills, each edge rounded as the renderer rounds them.
+pub(crate) fn pixels(rect: Rect, scale: f32) -> Pixels {
+    let edge = |v: f32| round_half_up(v * scale) as i32;
+    (
+        edge(rect.x),
+        edge(rect.y),
+        edge(rect.right()),
+        edge(rect.bottom()),
+    )
+}
+
+/// The physical pixels a clip `rect` keeps: those it covers even in part, as the renderer clips.
+pub(crate) fn clip_pixels(rect: Rect, scale: f32) -> Pixels {
+    if rect.w <= 0.0 || rect.h <= 0.0 {
+        return (0, 0, 0, 0);
+    }
+    let (x0, y0) = ((rect.x * scale).floor(), (rect.y * scale).floor());
+    let (x1, y1) = (
+        (rect.right() * scale).ceil(),
+        (rect.bottom() * scale).ceil(),
+    );
+    (x0 as i32, y0 as i32, x1 as i32, y1 as i32)
 }
 
 /// Returns where the baseline lies in a line box `line` tall, from its top: where the capital

@@ -371,6 +371,8 @@ impl<A: App> Twins<A> {
 #[derive(Default)]
 struct Feed {
     tick: u32,
+    on: bool,
+    toggle: Rect,
 }
 
 impl App for Feed {
@@ -390,7 +392,9 @@ impl App for Feed {
         ui.scroll().fill().children(|ui| {
             ui.column().w_fill().p(12).gap(10).children(|ui| {
                 for i in 0..18 {
-                    let card = ui.column().w_fill().p(10).gap(4).bg_surface().rounded_md();
+                    // Sixths of a pixel put edges and text on half physical pixels at 3×.
+                    let pad = 10.0 + (i % 5) as f32 / 6.0;
+                    let card = ui.column().w_fill().p(pad).gap(4).bg_surface().rounded_md();
                     card.shadow_sm().children(|ui| {
                         ui.heading(format_args!("卡片 Card {i}"));
                         if i == 2 {
@@ -400,6 +404,9 @@ impl App for Feed {
                         }
                         if i % 3 == 0 {
                             ui.button(format_args!("Action {i}"));
+                        }
+                        if i == 1 {
+                            self.toggle = ui.switch(&mut self.on, "开关").response().rect();
                         }
                     });
                 }
@@ -416,8 +423,9 @@ impl App for Feed {
 #[test]
 fn scrolled_content_matches_full_frames() {
     let (w, h) = (360.0, 520.0);
-    // A top inset of a quarter pixel puts the scroll areas at half physical pixels at 2×.
-    for (scale, top) in [(1.0, 0.0), (2.0, 0.0), (1.5, 0.0), (2.0, 0.25)] {
+    // A top inset of a fraction of a pixel puts the edges of the scroll areas inside pixels.
+    let scales = [(1.0, 0.0), (2.0, 0.0), (2.0, 0.25), (1.5, 0.4), (3.0, 0.0)];
+    for (scale, top) in scales {
         for buffers in 1..=3 {
             let mut twins = Twins::new(Feed::default, (w, h), scale, buffers);
             twins.each(|ctx, _| {
@@ -429,24 +437,21 @@ fn scrolled_content_matches_full_frames() {
             for _ in 0..=buffers {
                 twins.step(|_| {});
             }
-            // Pixels are copied where logical pixels map to whole physical ones.
-            let copies = (scale == 1.0 || scale == 2.0) && top == 0.0;
+            // Pixels are copied at any scale, whatever the edges of the scroll areas.
             for dx in [30.0, 45.0, -20.0, 60.0] {
                 let at = Some((180.0, 70.0));
                 let damaged =
                     twins.step(|c| (c.input.pointer, c.input.scroll_x) = (at, dx)).damaged;
-                assert!(
-                    !copies || damaged < w * 64.0 / 2.0,
-                    "{scale}× {buffers}: {damaged}"
-                );
+                assert!(damaged < w * 64.0 / 2.0, "{scale}× {buffers}: {damaged}");
             }
+            // Drag the switch just above the area, under the 36 high bar and the 64 high tags:
+            // the knob's shadow still reaches into it.
+            let dy = twins.partial.2.toggle.bottom() - (100.0 + top) + 0.5 / scale;
+            twins.drag((180.0, 300.0), dy);
             for dy in [18.0, 23.4, 41.7, -12.1, -35.6, 55.0, -28.0, 28.0] {
                 twins.each(|_, app| app.tick += 1);
                 let damaged = twins.drag((180.0, 300.0), dy).damaged;
-                assert!(
-                    !copies || damaged < w * h * 0.45,
-                    "{scale}× {buffers}: {damaged}"
-                );
+                assert!(damaged < w * h * 0.45, "{scale}× {buffers}: {damaged}");
             }
             twins.lift();
             twins.wheel((120.0, 260.0), &[24.0, 30.0, -26.0, -18.0, 40.0]);
@@ -462,7 +467,7 @@ fn a_virtual_list_keeps_copying_across_rows() {
             ui.row().w_fill().h(32).px(12).children(|ui| {
                 ui.text("Header");
             });
-            ui.list(1000).row_height(28).fill().show(|ui, i| {
+            ui.list(1000).row_height(28.7).fill().show(|ui, i| {
                 ui.row().fill().px(12).bg_surface().shadow_sm().children(|ui| {
                     ui.text(format_args!("第 {i} 行 Row"));
                 });
@@ -479,7 +484,9 @@ fn a_virtual_list_keeps_copying_across_rows() {
         for _ in 0..=buffers {
             twins.step(|_| {});
         }
-        // Each crossing of a 28-pixel row adds and drops rows at the ends.
+        // Far down, the rows lay out below a spacer of many rows. Each crossing of a row adds and
+        // drops rows at the ends, and moves the others by rounding error.
+        twins.step(|c| (c.input.pointer, c.input.scroll) = (Some((240.0, 180.0)), 700.0));
         for dy in [7.0, 7.0, 7.0, 7.0, 14.0, 35.0, -7.0, -28.0, -14.0] {
             let out =
                 twins.step(|c| (c.input.pointer, c.input.scroll) = (Some((240.0, 180.0)), dy));

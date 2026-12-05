@@ -28,7 +28,7 @@ use crate::layout::{NONE, Tree};
 use crate::locale::Locale;
 use crate::motion::{Easing, Motion};
 use crate::offscreen::Offscreen;
-use crate::paint::{Ink, paint};
+use crate::paint::{Ink, Pixels, clip_pixels, paint, round_half_up};
 use crate::style::{Direction, Style};
 use crate::theme::Theme;
 use crate::ui::Ui;
@@ -283,6 +283,8 @@ pub struct Context {
     pub(crate) clips: Vec<Rect>,
     /// Layer of each node: 0 is the base, each overlay subtree adds one in declaration order.
     pub(crate) layers: Vec<u16>,
+    /// `clips` in physical pixels, where scrolled content draws; see [`Tree::drawn`].
+    pub(crate) clips_px: Vec<Pixels>,
     pub(crate) top_layer: u16,
     /// The layer each layer was declared in (the base maps to itself).
     layer_parents: Vec<u16>,
@@ -565,6 +567,7 @@ impl Context {
             elements: Vec::new(),
             strings: String::new(),
             clips: Vec::new(),
+            clips_px: Vec::new(),
             layers: Vec::new(),
             top_layer: 0,
             layer_parents: Vec::new(),
@@ -893,7 +896,7 @@ impl Context {
         self.build(renderer, app);
         self.tree.layout_widths();
         self.wrap_texts(renderer);
-        self.tree.layout_heights();
+        self.tree.layout_heights(self.scale);
         let ime_area = self.after_layout();
         self.select_text(renderer);
         self.touch_end_pass();
@@ -1115,7 +1118,9 @@ impl Context {
 
     fn after_layout(&mut self) -> Option<Rect> {
         let n = self.tree.nodes.len();
+        let scale = self.scale;
         self.clips.clear();
+        self.clips_px.clear();
         self.layers.clear();
         self.layer_parents.clear();
         self.layer_parents.push(0);
@@ -1123,23 +1128,36 @@ impl Context {
         for i in 0..n {
             let node = &self.tree.nodes[i];
             // Overlays escape the parent's clip and get their own layer.
-            let (parent, layer) = if node.parent == NONE {
-                (Rect::new(0.0, 0.0, f32::MAX, f32::MAX), 0)
+            let (parent, parent_px, layer) = if node.parent == NONE {
+                let all = Rect::new(0.0, 0.0, f32::MAX, f32::MAX);
+                (all, (0, 0, i32::MAX, i32::MAX), 0)
             } else if node.float.is_some() {
                 self.top_layer += 1;
                 self.layer_parents.push(self.layers[node.parent as usize]);
-                (self.tree.nodes[0].rect, self.top_layer)
+                let window = self.tree.nodes[0].rect;
+                (window, clip_pixels(window, scale), self.top_layer)
             } else {
                 let p = node.parent as usize;
-                (self.clips[p], self.layers[p])
+                (self.clips[p], self.clips_px[p], self.layers[p])
             };
             self.layers.push(layer);
-            let clip = if node.style.clip {
-                parent.intersect(node.rect)
+            let (clip, clip_px) = if node.style.clip {
+                // Where the node draws, so that its clip moves with it by whole pixels.
+                let ((x, y), (dx, dy)) = self.tree.drawn[i];
+                let own = clip_pixels(Rect::new(x, y, node.rect.w, node.rect.h), scale);
+                let own = (own.0 + dx, own.1 + dy, own.2 + dx, own.3 + dy);
+                let px = (
+                    parent_px.0.max(own.0),
+                    parent_px.1.max(own.1),
+                    parent_px.2.min(own.2),
+                    parent_px.3.min(own.3),
+                );
+                (parent.intersect(node.rect), px)
             } else {
-                parent
+                (parent, parent_px)
             };
             self.clips.push(clip);
+            self.clips_px.push(clip_px);
         }
         self.opacities.clear();
         for i in 0..n {
@@ -1279,7 +1297,7 @@ impl Context {
             if stops {
                 self.inertia.stop(id);
             }
-            let drawn = snap_scroll(offset, scale) != n.scroll;
+            let drawn = scroll_px(offset, scale) != n.scroll;
             self.relayout |= drawn || (resized && max > 0.0) || detached_changed;
             let hits = if horizontal {
                 &mut self.scroll_hits_x
@@ -1469,19 +1487,15 @@ impl Transition {
 }
 
 /// Whether logical pixels at `scale` map to physical ones without rounding error, as at powers
-/// of two: content moved by whole physical pixels then draws exactly the same pixels, moved.
-fn exact_scale(scale: f32) -> bool {
+/// of two.
+pub(crate) fn exact_scale(scale: f32) -> bool {
     scale > 0.0 && scale == 2f32.powi(scale.log2().round() as i32)
 }
 
-/// The scroll offset to draw: whole physical pixels where [`exact_scale`] holds, so that
-/// scrolled content can be copied rather than drawn again.
-pub(crate) fn snap_scroll(offset: f32, scale: f32) -> f32 {
-    if exact_scale(scale) {
-        (offset * scale).round() / scale
-    } else {
-        offset
-    }
+/// The scroll offset to draw, in whole physical pixels: scrolled content then moves by whole
+/// pixels, and they can be copied rather than drawn again; see [`Tree::drawn`].
+pub(crate) fn scroll_px(offset: f32, scale: f32) -> i32 {
+    round_half_up(offset * scale) as i32
 }
 
 #[cfg(test)]

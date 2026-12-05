@@ -270,6 +270,7 @@ fn strokes_blend_once_where_they_cross() {
         &cross,
         2.0,
         1.0,
+        (0, 0),
         0x80ff_ffff,
         ALL,
         &mut RasterBuffers::default(),
@@ -285,6 +286,7 @@ fn strokes_blend_once_where_they_cross() {
         &[Stroke::Circle(10.0, 10.0, 6.0)],
         2.0,
         1.0,
+        (0, 0),
         0xffff_ffff,
         ALL,
         &mut RasterBuffers::default(),
@@ -299,6 +301,7 @@ fn strokes_blend_once_where_they_cross() {
         &[upper],
         2.0,
         1.0,
+        (0, 0),
         0xffff_ffff,
         ALL,
         &mut RasterBuffers::default(),
@@ -315,7 +318,7 @@ fn arcs_draw_the_same_any_number_of_turns_around() {
         let mut px = vec![0xff00_0000u32; 20 * 20];
         let mut c = canvas(&mut px, 20, 20);
         let mut buffers = RasterBuffers::default();
-        c.stroke(&[shape], 2.0, 1.0, 0xffff_ffff, ALL, &mut buffers);
+        c.stroke(&[shape], 2.0, 1.0, (0, 0), 0xffff_ffff, ALL, &mut buffers);
         px
     };
     let arc = |from: f32, to: f32| Stroke::Arc(10.0, 10.0, 6.0, from, to);
