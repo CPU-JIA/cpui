@@ -46,6 +46,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- Images drawn smaller than their bitmap, such as photo thumbnails, are smooth instead of grainy, and redraw as fast as before: each size is made once and kept while shown. (#159)
 - An arc drawn with `Stroke::Arc` at angles more than a turn and a half from 0, as a spinner's become, is drawn whole instead of as its two round ends. (#202)
 - A box with a plain background drawn over something declared before it, in a stack or moved with `.offset()`, covers it instead of showing it through its background. (#202)
 - On macOS, a window opened with `Options::focused(false)` no longer takes the keyboard when it appears. (#193)
