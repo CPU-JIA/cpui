@@ -142,7 +142,7 @@ impl Frame<'_> {
     /// ```
     pub fn capture_into(&mut self, rect: Rect, capture: &mut Capture) {
         self.flush();
-        capture.area = self.canvas.copy_into(rect.to_pixels(self.scale), &mut capture.px);
+        capture.area = self.canvas.copy_into(self.area(rect), &mut capture.px);
         capture.scale = self.scale;
     }
 
@@ -216,14 +216,14 @@ impl Frame<'_> {
     pub fn checker(&mut self, rect: Rect, cell: f32, (first, second): (Color, Color), clip: Rect) {
         let solid = self.opacity >= 1.0 && self.toward.is_none();
         if solid && first.a >= 1.0 && second.a >= 1.0 {
-            let area = rect.to_pixels(self.scale);
+            let area = self.area(rect);
             let cell = (cell * self.scale).round().max(1.0) as usize;
-            let clip = clip.intersect(self.limit).to_pixels_outer(self.scale);
+            let clip = self.clip(clip);
             self.settle(area.intersect(clip));
             (self.canvas).checker(area, cell, (first.argb(), second.argb()), clip);
             return;
         }
-        let seen = rect.intersect(clip).intersect(self.limit);
+        let seen = rect.intersect(clip).intersect(self.limit_rect());
         if seen.w <= 0.0 || seen.h <= 0.0 || cell <= 0.0 {
             return;
         }
