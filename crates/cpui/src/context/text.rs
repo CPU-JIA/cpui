@@ -52,12 +52,29 @@ impl Context {
                 let end = crate::wrap::truncate(s, 0..s.len(), width + 0.5 - room(), &mut width_of);
                 push(0..end);
                 true
-            } else if let Some(max) = clamp {
-                let room = room();
-                crate::wrap::clamp_lines(s, width + 0.5, max as usize, room, width_of, push)
             } else {
-                crate::wrap::break_lines(s, width + 0.5, width_of, push);
-                false
+                let (lines, cut) = self.labels.lines(face, s, (width, clamp), |lines| {
+                    let line = |r| lines.push(r);
+                    match clamp {
+                        Some(max) => {
+                            let room = room();
+                            crate::wrap::clamp_lines(
+                                s,
+                                width + 0.5,
+                                max as usize,
+                                room,
+                                width_of,
+                                line,
+                            )
+                        }
+                        None => {
+                            crate::wrap::break_lines(s, width + 0.5, width_of, line);
+                            false
+                        }
+                    }
+                });
+                lines.iter().cloned().for_each(push);
+                cut
             };
             let count = self.lines.len() - start as usize;
             if wrap {

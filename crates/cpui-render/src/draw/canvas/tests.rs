@@ -510,3 +510,36 @@ fn layered_fill_matches_filling_then_drawing_each_rect() {
     }
     canvas(&mut [], 0, 4).fill_layered(0x123456, &rects);
 }
+
+#[test]
+fn shadows_blend_their_flat_parts_as_each_pixel_would() {
+    // Wide enough for spans worth batching on every target.
+    let (w, h) = (320, 48);
+    let areas = [
+        IRect::new(2, 3, 300, 30),
+        IRect::new(-5, -4, 290, 25),
+        IRect::new(0, 0, 320, 48),
+    ];
+    let holes = [None, Some(Covered::new(IRect::new(6, 8, 22, 26), 4.0))];
+    for (alpha, area, radius, blur, covered) in (areas.into_iter())
+        .flat_map(|a| [0.0, 8.0].map(|r| (a, r)))
+        .flat_map(|(a, r)| [1.0, 6.0].map(|b| (a, r, b)))
+        .flat_map(|(a, r, b)| holes.map(|c| (a, r, b, c)))
+        .flat_map(|(a, r, b, c)| [false, true].map(|alpha| (alpha, a, r, b, c)))
+    {
+        let shadow = |px: &mut [u32], clip: IRect| {
+            let mut c = canvas(px, w, h);
+            c.alpha = alpha;
+            c.shadow(area, radius, blur, 0x8012_3456, clip, covered);
+        };
+        // In columns narrower than a span worth batching, each pixel blends on its own.
+        let mut want = vec![0xff20_4060u32; w * h];
+        for x in (0..w as i32).step_by(8) {
+            shadow(&mut want, IRect::new(x, 0, 8, h as i32));
+        }
+        let mut got = vec![0xff20_4060u32; w * h];
+        shadow(&mut got, ALL);
+        let case = format!("alpha {alpha}, {area:?}, radius {radius}, blur {blur}, {covered:?}");
+        assert!(got == want, "{case}");
+    }
+}

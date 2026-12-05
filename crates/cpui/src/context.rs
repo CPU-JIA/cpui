@@ -3,6 +3,7 @@
 mod damage;
 mod focus;
 mod images;
+mod labels;
 mod pointer;
 mod settings;
 mod text;
@@ -428,6 +429,8 @@ pub struct Context {
     pub(crate) carets: IdMap<Id, (Cursor, (f32, f32), u64)>,
     /// Lines of multiline inputs, with the text they were wrapped from, and the frame last seen.
     pub(crate) wraps: IdMap<Id, KeptLines>,
+    /// Wrapped labels measured and broken into lines in the last pass.
+    pub(crate) labels: labels::Labels,
     /// Text being edited in number inputs.
     pub(crate) edits: IdMap<Id, (String, u64)>,
     /// Byte ranges of input lines in `strings`, see `Content::Input`.
@@ -660,6 +663,7 @@ impl Context {
             inertia: Inertia::default(),
             carets: IdMap::default(),
             wraps: IdMap::default(),
+            labels: labels::Labels::default(),
             edits: IdMap::default(),
             input_lines: Vec::new(),
             scratch_lines: Vec::new(),
@@ -889,6 +893,7 @@ impl Context {
     /// Returns the input method candidate area.
     fn pass<A: App>(&mut self, renderer: &Renderer, app: &mut A) -> Option<Rect> {
         self.frames += 1;
+        self.labels.begin(renderer.font_system().revision(), self.frames);
         self.handled = std::mem::take(&mut self.handling);
         std::mem::swap(&mut self.triggered, &mut self.triggering);
         self.triggering.clear();
