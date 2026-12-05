@@ -366,6 +366,13 @@ pub struct Context {
     pub(crate) waker: Waker,
     /// Interactive widgets of this frame.
     pub(crate) widgets: Vec<(Id, u32)>,
+    /// Those of them that only show something, such as images and icons, whose presses go to a
+    /// widget they are in.
+    pub(crate) decorations: Vec<(Id, u32)>,
+    /// By the last layout: the widget each decoration's presses go to.
+    pressed_through: IdMap<Id, Id>,
+    /// Scratch: the widget of each node.
+    node_widgets: Vec<Option<Id>>,
     /// Labels with selectable text.
     pub(crate) selectables: Vec<(Id, u32)>,
     /// Selection in a label, in byte positions.
@@ -385,6 +392,8 @@ pub struct Context {
     pub(crate) sticky: Vec<Id>,
     /// Scroll areas to bring to their end this frame.
     pub(crate) end_requests: Vec<Id>,
+    /// Offsets asked for through `Ui::set_scroll_offset` this frame.
+    pub(crate) offset_requests: Vec<(Id, f32)>,
     /// Canvas nodes declared to fill themselves with an opaque color.
     pub(crate) opaque: Vec<u32>,
     pub(crate) cmds: Vec<Cmd>,
@@ -424,6 +433,8 @@ pub struct Context {
     pub(crate) scratch_lines: Vec<(usize, usize)>,
 
     pub(crate) hot: Option<Id>,
+    /// The decoration the pointer hovers in `hot`, which takes its presses.
+    pub(crate) hot_decoration: Option<Id>,
     /// Topmost vertical and horizontal scroll areas the mouse pointer hovers. A touch hovers none.
     pub(crate) hot_scroll: [Option<Id>; 2],
     pub(crate) active: Option<Id>,
@@ -607,6 +618,9 @@ impl Context {
             close_window: false,
             waker: Waker::new(|| {}),
             widgets: Vec::new(),
+            decorations: Vec::new(),
+            pressed_through: IdMap::default(),
+            node_widgets: Vec::new(),
             selectables: Vec::new(),
             text_selection: None,
             editables: Vec::new(),
@@ -618,6 +632,7 @@ impl Context {
             scrollers: Vec::new(),
             sticky: Vec::new(),
             end_requests: Vec::new(),
+            offset_requests: Vec::new(),
             opaque: Vec::new(),
             cmds: Vec::new(),
             lines: Vec::new(),
@@ -639,6 +654,7 @@ impl Context {
             input_lines: Vec::new(),
             scratch_lines: Vec::new(),
             hot: None,
+            hot_decoration: None,
             hot_scroll: [None; 2],
             active: None,
             touched: None,
@@ -803,9 +819,10 @@ impl Context {
             self.scale = renderer.scale();
             self.repaint = true;
         }
-        // A row or end request for an area that was not declared expires with the frame.
+        // A row, end or offset request for an area that was not declared expires with the frame.
         self.row_requests.clear();
         self.end_requests.clear();
+        self.offset_requests.clear();
         // Not stable at the limit, input or requests still waiting or a theme still fading:
         // continue next frame.
         self.repaint |= held
@@ -886,12 +903,12 @@ impl Context {
 
     /// Later passes: input is consumed, hover is recomputed, transitions do not advance.
     fn resume(&mut self) {
-        let (hot, hot_scroll) = self.under_pointer();
-        if hot != self.hot {
+        let (hot, decoration, hot_scroll) = self.under_pointer();
+        if (hot, decoration) != (self.hot, self.hot_decoration) {
             self.hot_since = self.last_time;
             self.tooltip_pressed = false;
         }
-        (self.hot, self.hot_scroll) = (hot, hot_scroll);
+        (self.hot, self.hot_decoration, self.hot_scroll) = (hot, decoration, hot_scroll);
         self.dt = 0.0;
         self.wake = None;
         self.cursor = CursorIcon::Default;
@@ -927,15 +944,16 @@ impl Context {
         self.touch_scrolling =
             self.input.touch_scroll || (self.input.down && self.inertia.dragging().is_some());
         let top = self.topmost(&self.hits);
-        let (hot, hot_scroll) = self.under_pointer();
-        if hot != self.hot || self.hot_since.is_none() {
+        let (hot, decoration, hot_scroll) = self.under_pointer();
+        let moved = (hot, decoration) != (self.hot, self.hot_decoration);
+        if moved || self.hot_since.is_none() {
             self.hot_since = Some(now);
         }
-        if hot != self.hot {
+        if moved {
             self.tooltip_pressed = false;
         }
         self.tooltip_pressed |= hot.is_some() && self.input.pressed;
-        (self.hot, self.hot_scroll) = (hot, hot_scroll);
+        (self.hot, self.hot_decoration, self.hot_scroll) = (hot, decoration, hot_scroll);
         self.wake = None;
         self.cursor = CursorIcon::Default;
         self.clicked = None;
@@ -1018,6 +1036,7 @@ impl Context {
         self.elements.clear();
         self.strings.clear();
         self.widgets.clear();
+        self.decorations.clear();
         self.selectables.clear();
         self.editables.clear();
         self.menu_items.clear();
@@ -1175,6 +1194,7 @@ impl Context {
                 self.relayout = true;
             }
         }
+        self.press_through_decorations();
         for &(id, node, top, bottom) in &self.culled {
             let full = self.tree.nodes[node as usize].rect;
             let visible = self.clips[node as usize].intersect(full);
@@ -1205,19 +1225,24 @@ impl Context {
             let visible = self.clips[node as usize].intersect(n.rect);
             let scale = self.scale;
             let state = self.scroll.entry(id).or_default();
+            let asked = (self.offset_requests.iter())
+                .find(|&&(area, _)| area == id)
+                .map(|&(_, offset)| offset);
+            // Where input, or code setting the offset, took it since the last layout.
+            let wanted = asked.unwrap_or(state.offset);
             let first = state.seen == 0;
-            let moved_away = !first && state.offset < state.laid;
-            let moved_toward = !first && state.offset > state.laid;
+            let moved_away = !first && wanted < state.laid;
+            let moved_toward = !first && wanted > state.laid;
             let end_requested = self.end_requests.contains(&id);
             // At the end before this layout: a sticky area stays there as its content grows,
-            // unless input moved away from the end.
+            // unless it was moved away from the end.
             let to_end =
                 end_requested || (self.sticky.contains(&id) && !moved_away && state.at_end());
             // The offset itself, not the one drawn, so that steps below a pixel add up.
-            let offset = if to_end {
-                max
-            } else {
-                state.offset.clamp(0.0, max)
+            let offset = match asked {
+                Some(offset) => offset.min(max),
+                None if to_end => max,
+                None => state.offset.clamp(0.0, max),
             };
             let detached = if to_end || offset >= max {
                 false
@@ -1229,7 +1254,8 @@ impl Context {
                 state.detached
             };
             let detached_changed = detached != state.detached;
-            let clamped = offset != state.offset;
+            // Clamped or set, it stops a fling.
+            let stops = offset != state.offset || asked.is_some();
             // The thumb depends on the area's size. Where an outer scroll moved the area matters
             // only to a thumb being dragged, which follows the pointer from there.
             let resized = (state.viewport, state.extent, state.frame.w, state.frame.h)
@@ -1247,7 +1273,7 @@ impl Context {
                 detached,
                 seen: self.frames,
             };
-            if clamped {
+            if stops {
                 self.inertia.stop(id);
             }
             let drawn = snap_scroll(offset, scale) != n.scroll;

@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Ui::scroll_offset` tells how far a scroll area or list is scrolled, and `Ui::set_scroll_offset` scrolls it to a given offset in the same frame, for example to open it where the user left off. (#196)
 - `Ui::minimize_window`, `Ui::set_window_maximized`, `Ui::window_maximized` and `Ui::window_focused` let a title bar of the app's own, in a window opened with `Options::decorations(false)`, minimize, maximize and restore the window and show whether it is maximized or active, as the system's does. (#157)
 - `Ui::clipboard_image` reads an image on the clipboard, such as a screenshot, as PNG with its size on Windows, macOS, Linux and iOS, and `Response::pasted` and `Ime::pasted` report a paste into a text input or a canvas that takes text even when the clipboard holds no text, so a message box can take pasted images. (#156)
 - `Ui::drag_source` and `Ui::drop_target` drag a value from one widget onto another in a window, such as to reorder tabs, starting from a long press on a touch screen; a drag near the edge of a scroll area scrolls it, and `Ui::take_dropped_outside` takes one dropped outside the window. (#147)
@@ -41,6 +42,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- A click on an image, icon, avatar, badge or key in a card or row clicked as a whole clicks the card, as one on its text does, instead of nothing; they still show their tooltips. (#196)
 - Calling `Ui::scroll_to_row` or `Ui::scroll_to_end` every frame, such as to keep a selected row in view, lets the window idle instead of drawing frame after frame. (#200)
 - A table row, list row or combobox option taller than the visible area shows its start, not its end, when it is selected or scrolled to. (#200)
 - Slowly scrolling away from the end of a `stick_to_end` scroll area or list no longer snaps back to the end when a frame's step is within one logical pixel. (#200)
