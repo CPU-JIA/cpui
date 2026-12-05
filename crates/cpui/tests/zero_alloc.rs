@@ -198,9 +198,10 @@ impl App for Everything {
         frame.rect(rect, Color::hex(0x202020));
         let card = Rect::new(rect.x + 10.0, rect.y + 10.0, 50.0, 30.0);
         frame.rounded(card, 4.0, Color::hex(0x3080ff));
-        // Faded at its own size, as a dialog is.
+        // Faded, then zoomed, as a dialog is when it opens.
         frame.capture_into(card, &mut self.card);
         frame.blend(&self.card, 4.0, 0.5, 1.0);
+        frame.blend(&self.card, 4.0, 0.5, 0.96);
     }
 }
 
