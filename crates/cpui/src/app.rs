@@ -636,9 +636,12 @@ impl Options {
     /// Sets whether the window has the system's title bar and border.
     ///
     /// Without them, let a part of the interface move the window with
-    /// [`Container::drag_window`](crate::Container::drag_window). A [resizable](Self::resizable)
-    /// window is still resized by its edges, and [`Options::integrated_title_bar`] has nothing
-    /// to extend into. Ignored on the web and mobile.
+    /// [`Container::drag_window`](crate::Container::drag_window), and draw the window's buttons
+    /// with [`Ui::minimize_window`](crate::Ui::minimize_window),
+    /// [`Ui::set_window_maximized`](crate::Ui::set_window_maximized) and
+    /// [`Ui::close_window`](crate::Ui::close_window). A [resizable](Self::resizable) window is
+    /// still resized by its edges, and [`Options::integrated_title_bar`] has nothing to extend
+    /// into. Ignored on the web and mobile.
     ///
     /// # Examples
     ///

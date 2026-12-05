@@ -179,6 +179,10 @@ pub struct FrameOutput {
     pub window_position: Option<(f32, f32)>,
     /// Resize the window to this content size, in logical pixels.
     pub window_size: Option<(f32, f32)>,
+    /// Minimize the window.
+    pub minimize_window: bool,
+    /// Maximize the window, or with `false` restore it.
+    pub window_maximized: Option<bool>,
     /// Bring the window to the front.
     pub focus_window: bool,
     /// Ask for attention, or with `Some(None)` stop. It repeats while the app keeps asking: apply
@@ -330,8 +334,13 @@ pub struct Context {
     /// Requested window position and content size.
     pub(crate) move_window: Option<(f32, f32)>,
     pub(crate) resize_window: Option<(f32, f32)>,
+    pub(crate) minimize_window: bool,
+    pub(crate) maximize_window: Option<bool>,
     /// Where the window is on the screen; see [`Self::set_window_position`].
     pub(crate) window_position: Option<(f32, f32)>,
+    /// See [`Self::set_window_maximized`] and [`Self::set_window_focused`].
+    pub(crate) window_maximized: bool,
+    pub(crate) window_focused: bool,
     /// Whether the last frame read the position, so that a move is worth a frame.
     pub(crate) position_read: std::cell::Cell<bool>,
     pub(crate) focus_window: bool,
@@ -570,7 +579,11 @@ impl Context {
             click_through: None,
             move_window: None,
             resize_window: None,
+            minimize_window: false,
+            maximize_window: None,
             window_position: None,
+            window_maximized: false,
+            window_focused: true,
             position_read: std::cell::Cell::new(false),
             focus_window: false,
             attention: None,
@@ -814,6 +827,8 @@ impl Context {
             click_through: self.click_through.take(),
             window_position: self.move_window.take(),
             window_size: self.resize_window.take(),
+            minimize_window: std::mem::take(&mut self.minimize_window),
+            window_maximized: self.maximize_window.take(),
             focus_window: std::mem::take(&mut self.focus_window),
             attention: self.attention.take(),
             badge: self.badge.take_change(),

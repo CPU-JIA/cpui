@@ -487,6 +487,12 @@ impl View {
         {
             self.resized();
         }
+        if output.minimize_window && !MOBILE {
+            window.set_minimized(true);
+        }
+        if let Some(maximized) = output.window_maximized.filter(|_| !MOBILE) {
+            window.set_maximized(maximized);
+        }
         if output.focus_window {
             platform::focus_window(&window);
         }
@@ -589,6 +595,7 @@ impl View {
         }
         self.sync_insets();
         self.sync_position();
+        self.sync_maximized();
         self.redraw();
     }
 
@@ -599,6 +606,13 @@ impl View {
         let changed = position != self.ctx.window_position;
         self.ctx.set_window_position(position);
         changed && self.ctx.position_read.get()
+    }
+
+    /// Tells the interface whether the window is maximized, which comes with a resize.
+    pub(super) fn sync_maximized(&mut self) {
+        let maximized =
+            !MOBILE && self.window().is_some_and(|window| platform::is_maximized(window));
+        self.ctx.set_window_maximized(maximized);
     }
 
     /// Whether a press on an edge resizes the window: one without decorations that the user may
@@ -968,6 +982,10 @@ impl View {
                 #[cfg(target_os = "macos")]
                 let focused = self.window().map_or(focused, |window| window.has_focus());
                 self.attention.focus(focused);
+                if focused != self.ctx.window_focused {
+                    self.ctx.set_window_focused(focused);
+                    self.redraw();
+                }
                 // Activated while a file dialog is open (taskbar, Alt+Tab): raise the dialog.
                 #[cfg(windows)]
                 if focused && let Some(window) = self.window() {
