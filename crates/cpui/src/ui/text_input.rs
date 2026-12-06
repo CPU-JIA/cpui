@@ -7,7 +7,7 @@ use cpui_render::Font;
 
 use super::{Element, IconName, Kind, Response, Size, Ui, Widget};
 use crate::context::ImeTarget;
-use crate::edit::Cursor;
+use crate::edit::{Cursor, Join};
 use crate::element::Content;
 use crate::input::CursorIcon;
 use crate::input::KeySet;
@@ -69,7 +69,8 @@ impl<'a> Ui<'a> {
     /// A text input editing `value`.
     ///
     /// It fills the width by default and takes focus on click, then typing, IME input and editing
-    /// keys. Enter in a single line sets [`submitted`](Element::submitted).
+    /// keys. Enter in a single line sets [`submitted`](Element::submitted). Its edits can be undone
+    /// while it is shown, until the application changes `value` itself.
     ///
     /// # Examples
     ///
@@ -412,11 +413,14 @@ impl Widget for TextInput<'_> {
             true => ctx.wraps.remove(&id).map(|(w, l, _)| (w, l)).unwrap_or_default(),
             false => (Default::default(), std::mem::take(&mut ctx.scratch_lines)),
         };
+        let cursor = match kept {
+            Some((cursor, _)) => cursor.clamp(value),
+            None => Cursor::at(value.len()),
+        };
         let mut editor = Editor {
             id,
             value,
-            // Placed below, once the text is this frame's.
-            cursor: Cursor::at(0),
+            cursor,
             lines,
             wrapped,
             layout: Layout {
@@ -439,21 +443,20 @@ impl Widget for TextInput<'_> {
             read_only,
             max_length,
         };
+        if let Some(history) = ctx.histories.get_mut(&id) {
+            history.1 = ctx.frames;
+        }
         let set_by_access = ctx.access_value.take_if(|(target, _)| *target == id);
         if let Some((_, text)) = set_by_access.filter(|_| !read_only) {
-            response.changed |= editor.set(text);
+            response.changed |= editor.set(ctx, text);
         }
         if cleared && !editor.value.is_empty() {
-            editor.value.clear();
+            editor.replace(ctx, 0..editor.value.len(), "", Join::Never);
             response.changed = true;
         }
         if focus_group && !disabled {
             (ctx.focus, ctx.focus_claimed) = (Some(id), true);
         }
-        editor.cursor = match kept {
-            Some((cursor, _)) => cursor.clamp(editor.value),
-            None => Cursor::at(editor.value.len()),
-        };
         editor.relayout();
         let to_text =
             |(x, y): (f32, f32)| (x - last.x - inset + scroll.0, y - last.y - pad.1 + scroll.1);

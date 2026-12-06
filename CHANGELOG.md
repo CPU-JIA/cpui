@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- Text inputs undo and redo with Command / Ctrl + Z and Command / Ctrl + Shift + Z, or Control + Y outside Apple platforms, which `Key::Undo` and `Key::Redo` name. (#231)
 - `Ui::copy_image` writes an image to the clipboard on Windows, macOS, iOS and Linux, made with `ClipboardImage::from_png` or, with the `png` feature, `ClipboardImage::from_bitmap`. (#226)
 - `Tree::selection` selects several items of a tree into a `BTreeSet`, with the clicks and keys of `Table::selection`. (#226)
 - `Bitmap::from_webp`, behind the optional `webp` feature, decodes lossy, lossless and animated (first frame) WebP images to 8-bit RGBA. (#226)

@@ -741,3 +741,18 @@ fn the_caret_reaches_past_trailing_spaces_in_multiline_inputs() {
     let caret = d.ctx.frame(&mut d.r, &mut d.app).ime_area.unwrap();
     assert!(caret.right() <= d.app.input.right(), "{caret:?}");
 }
+
+/// Typing undoes as one step and a paste as another.
+#[test]
+fn undo_takes_back_typing_and_pastes() {
+    let mut d = Driver::new("", false);
+    d.focus();
+    d.type_text("he");
+    d.type_text("llo");
+    d.ctx.input.shortcuts.push(Shortcut::command('v'));
+    d.type_text(" world");
+    d.keys(&[Key::Undo]);
+    assert_eq!(d.app.value, "hello");
+    d.keys(&[Key::Undo]);
+    assert_eq!(d.app.value, "");
+}
