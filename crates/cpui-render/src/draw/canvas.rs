@@ -285,6 +285,17 @@ fn mix_alpha(dst: u32, src: u32, sa: u32) -> u32 {
     (alpha << 24) | rb | (g << 8)
 }
 
+/// Linearly blends premultiplied `dst` toward premultiplied `src` by `sa` (0–255).
+#[inline(always)]
+fn mix_premul(dst: u32, src: u32, sa: u32) -> u32 {
+    let da = 255 - sa;
+    let rb = (src & 0x00ff_00ff) * sa + (dst & 0x00ff_00ff) * da + 0x0080_0080;
+    let rb = ((rb + ((rb >> 8) & 0x00ff_00ff)) >> 8) & 0x00ff_00ff;
+    let ag = ((src >> 8) & 0x00ff_00ff) * sa + ((dst >> 8) & 0x00ff_00ff) * da + 0x0080_0080;
+    let ag = ((ag + ((ag >> 8) & 0x00ff_00ff)) >> 8) & 0x00ff_00ff;
+    (ag << 8) | rb
+}
+
 /// Blends the color of `src` over `dst` with alphas (0–255) per channel, ignoring its own alpha.
 #[inline(always)]
 fn mix_channels(dst: u32, src: u32, [ar, ag, ab]: [u32; 3]) -> u32 {
@@ -487,6 +498,38 @@ pub(crate) struct Scratch {
     pub(crate) vector: VectorScratch,
     /// Samples and rows of a capture blended scaled.
     pub(crate) layer: layer::LayerBuffers,
+    /// Backdrop corner pixels saved around active rounded clips, stacked for nesting.
+    pub(crate) corners: Vec<u32>,
+}
+
+/// The radius `area` is rounded with, at most half its shorter side, and the four squares of its
+/// corners, which do not overlap; `None` if it is square.
+pub(crate) fn corner_tiles(area: IRect, radius: f32) -> Option<(f32, [IRect; 4])> {
+    if area.is_empty() {
+        return None;
+    }
+    let r = radius.clamp(0.0, area.max_radius());
+    if r.is_nan() || r <= 0.5 {
+        return None;
+    }
+    let IRect { x0, y0, x1, y1 } = area;
+    let n = r.ceil() as i32;
+    // Split at the middle, so that the corners of a circle of odd size do not overlap.
+    let (left, top) = (
+        (x0 + n).min(x0 + (x1 - x0 + 1) / 2),
+        (y0 + n).min(y0 + (y1 - y0 + 1) / 2),
+    );
+    let (right, bottom) = ((x1 - n).max(left), (y1 - n).max(top));
+    let tile = |x0, y0, x1, y1| IRect { x0, y0, x1, y1 };
+    Some((
+        r,
+        [
+            tile(x0, y0, left, top),
+            tile(right, y0, x1, top),
+            tile(right, bottom, x1, y1),
+            tile(x0, bottom, left, y1),
+        ],
+    ))
 }
 
 impl Canvas<'_> {
@@ -743,21 +786,10 @@ impl Canvas<'_> {
         clip: IRect,
         tint: Option<Tinted<'_>>,
     ) {
-        let limit = area.max_radius();
-        let r = radius.clamp(0.0, limit);
-        if r <= 0.5 {
+        let Some((r, corners)) = corner_tiles(area, radius) else {
             return;
-        }
+        };
 
-        let n = r.ceil() as i32;
-        let corners = [
-            IRect::new(area.x0, area.y0, n, n),
-            IRect::new(area.x1 - n, area.y0, n, n),
-            IRect::new(area.x1 - n, area.y1 - n, n, n),
-            IRect::new(area.x0, area.y1 - n, n, n),
-        ];
-
-        let alpha = ALPHA;
         for corner in corners {
             let Some(v) = self.visible(corner, clip) else {
                 continue;
@@ -773,11 +805,39 @@ impl Canvas<'_> {
 
                     if cov > 0 {
                         let color = tint.map_or(color, |t| t.at(v.x0 + i as i32, y));
-                        *p = if alpha {
+                        *p = if ALPHA {
                             blend_alpha(*p, color, cov)
                         } else {
                             blend(*p, color, cov)
                         };
+                    }
+                }
+            }
+        }
+    }
+
+    /// Puts the pixels `saved` from `tiles` back outside the corners of `area` rounded by `r`,
+    /// blended with what is drawn there along the arcs.
+    pub(crate) fn restore_rounded_corners(
+        &mut self,
+        area: IRect,
+        r: f32,
+        tiles: [IRect; 4],
+        saved: &[u32],
+    ) {
+        let alpha = self.alpha;
+        let mut saved = saved.iter();
+        for tile in tiles {
+            for y in tile.y0..tile.y1 {
+                let py = y as f32 + 0.5;
+                let row = self.span(y, tile.x0, tile.x1).iter_mut().zip(saved.by_ref());
+                for (x, (p, &backdrop)) in (tile.x0..).zip(row) {
+                    let d = rounded_distance(area, r, x as f32 + 0.5, py);
+                    match ((0.5 - d).clamp(0.0, 1.0) * 255.0) as u32 {
+                        0 => *p = backdrop,
+                        255 => {}
+                        cov if alpha => *p = mix_premul(backdrop, *p, cov),
+                        cov => *p = mix(backdrop, *p, cov),
                     }
                 }
             }

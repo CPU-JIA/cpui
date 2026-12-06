@@ -1054,3 +1054,85 @@ fn subpixel_text_colors_edges_in_the_stripe_order_except_on_transparent_images()
     assert!(image.pixels.iter().any(|&p| p >> 24 > 0));
     assert!(image.pixels.iter().all(neutral));
 }
+
+#[test]
+fn within_rounded_nests_clips_text_images_paths_and_matches_partial_redraws() {
+    let all = (0, 0, i32::MAX, i32::MAX);
+    let outer = Rect::new(4.0, 4.0, 72.0, 52.0);
+    let inner = Rect::new(4.0, 4.0, 40.0, 32.0);
+    let red_img = [255_u8, 0, 0, 255].repeat(4);
+    let mut path = crate::Path::new();
+    path.move_to(0.0, 0.0)
+        .line_to(80.0, 0.0)
+        .line_to(80.0, 60.0)
+        .line_to(0.0, 60.0)
+        .close();
+
+    let scene = |frame: &mut Frame<'_>| {
+        let bounds = frame.bounds();
+        // Text behind the container tests settling pending glyphs before saving corners.
+        frame.text(
+            Font::ui(16.0),
+            (2.0, 18.0),
+            "BG",
+            Color::hex(0x111111),
+            bounds,
+        );
+        frame.within_rounded(outer, 14.0, (0, 0), all, |frame| {
+            frame.rect(outer, Color::hex(0x2563eb));
+            frame.within_rounded(inner, 8.0, (0, 0), all, |frame| {
+                frame.pixels_scaled(inner, 2, 2, &red_img, bounds);
+                frame.fill_path(
+                    &path,
+                    crate::FillRule::NonZero,
+                    Color::hex(0x16a34a).alpha(0.5),
+                    bounds,
+                );
+                frame.text(
+                    Font::ui(20.0),
+                    (4.0, 20.0),
+                    "WWWW",
+                    Color::hex(0xffffff),
+                    bounds,
+                );
+            });
+        });
+    };
+
+    for transparent in [false, true] {
+        let make = || {
+            let mut r = Renderer::offscreen(80.0, 60.0, 2.0, Color::hex(0xffffff))
+                .unwrap()
+                .with_threads(4);
+            r.set_transparent(transparent);
+            if !transparent {
+                r.set_text_antialias(TextAntialias::Subpixel(SubpixelOrder::Rgb));
+            }
+            r
+        };
+        let mut full = make();
+        full.draw(scene);
+        let expected = full.snapshot().unwrap().pixels.clone();
+
+        // Corner pixels outside the rounded arc keep the backdrop (no red/blue/white child leak).
+        let at = |x: u32, y: u32| expected[(y * 160 + x) as usize];
+        let corner_bg = at(0, 0);
+        assert_eq!(
+            at(8, 8),
+            corner_bg,
+            "outer top-left corner clipped (transparent={transparent})"
+        );
+        assert_eq!(at(151, 111), corner_bg, "outer bottom-right corner clipped");
+
+        // Partial redraw cutting straight through a rounded corner matches the full frame.
+        let mut partial = make();
+        partial.draw(scene);
+        partial.damage_next_frame(Rect::new(8.0, 4.0, 30.0, 26.0));
+        partial.draw(scene);
+        assert_eq!(
+            partial.snapshot().unwrap().pixels,
+            expected,
+            "partial corner damage matches full frame (transparent={transparent})"
+        );
+    }
+}

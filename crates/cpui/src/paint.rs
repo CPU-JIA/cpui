@@ -75,9 +75,18 @@ pub(crate) fn paint<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A) {
 }
 
 fn paint_layer<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, layer: u16) {
-    let n = ctx.tree.nodes.len();
-    let mut i = 0;
-    while i < n {
+    paint_range(ctx, frame, app, layer, 0, ctx.tree.nodes.len());
+}
+
+fn paint_range<A: App>(
+    ctx: &Context,
+    frame: &mut Frame<'_>,
+    app: &mut A,
+    layer: u16,
+    mut i: usize,
+    end: usize,
+) {
+    while i < end {
         if ctx.layers[i] != layer {
             i += 1;
             continue;
@@ -96,46 +105,97 @@ fn paint_layer<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, layer:
             };
             continue;
         }
-        let opacity = ctx.opacities[i];
-        if opacity < 1.0 {
-            frame.with_opacity(opacity, |frame| paint_moved(ctx, frame, app, i));
-        } else {
-            paint_moved(ctx, frame, app, i);
+        let has_inner = i + 1 < node.end as usize || !matches!(ctx.elements[i], Content::Box);
+        if node.style.clip && node.style.radius > 0.0 && has_inner {
+            paint_rounded_clip(ctx, frame, app, layer, i);
+            i = node.end as usize;
+            continue;
         }
+        in_place(ctx, frame, i, |frame, rect, clip| {
+            paint_node(ctx, frame, app, i, rect, clip, true);
+        });
         i += 1;
     }
 }
 
-/// Paints node `i` where it would be unscrolled, moved by the whole physical pixels its scroll
-/// areas move it by, so that it covers the same pixels, moved, and they can be copied.
-fn paint_moved<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usize) {
-    let rect = ctx.tree.nodes[i].rect;
-    let ((x, y), shift) = ctx.tree.drawn[i];
-    if shift == (0, 0) {
-        return paint_node(ctx, frame, app, i, rect, ctx.clips[i]);
+/// Runs `paint` for node `i` at its opacity, where it would be unscrolled, moved by the whole
+/// physical pixels its scroll areas move it by, so that it covers the same pixels, moved, and they
+/// can be copied. `paint` gets the rect to draw and the clip.
+fn in_place(
+    ctx: &Context,
+    frame: &mut Frame<'_>,
+    i: usize,
+    paint: impl FnOnce(&mut Frame<'_>, Rect, Rect),
+) {
+    let run = |frame: &mut Frame<'_>| {
+        let rect = ctx.tree.nodes[i].rect;
+        let ((x, y), shift) = ctx.tree.drawn[i];
+        if shift == (0, 0) {
+            return paint(frame, rect, ctx.clips[i]);
+        }
+        let clip = ctx.clips_px[i];
+        // A custom area draws where the app knows it is, so its pixels are not copied.
+        if matches!(ctx.elements[i], Content::Custom { .. }) {
+            return frame.shifted((0, 0), clip, |f| paint(f, rect, ctx.clips[i]));
+        }
+        let s = frame.scale();
+        let (x0, y0, x1, y1) = clip;
+        let (dx, dy) = shift;
+        let unscrolled = Rect::new(x, y, rect.w, rect.h);
+        let within = Rect::new(
+            (x0 - dx) as f32 / s,
+            (y0 - dy) as f32 / s,
+            (x1 - x0) as f32 / s,
+            (y1 - y0) as f32 / s,
+        );
+        frame.shifted(shift, clip, |f| paint(f, unscrolled, within));
+    };
+    match ctx.opacities[i] {
+        opacity if opacity < 1.0 => frame.with_opacity(opacity, run),
+        _ => run(frame),
     }
-    let clip = ctx.clips_px[i];
-    // A custom area draws where the app knows it is, so its pixels are not copied.
-    if matches!(ctx.elements[i], Content::Custom { .. }) {
-        return frame.shifted((0, 0), clip, |f| {
-            paint_node(ctx, f, app, i, rect, ctx.clips[i])
+}
+
+/// Paints a clipping container with rounded corners and its subtree on `layer`: its shadow and
+/// ring around it, then its background square and its children clipped to the corners, then its
+/// border over them.
+fn paint_rounded_clip<A: App>(
+    ctx: &Context,
+    frame: &mut Frame<'_>,
+    app: &mut A,
+    layer: u16,
+    i: usize,
+) {
+    let node = &ctx.tree.nodes[i];
+    let style = &node.style;
+    if style.shadow.is_some() || style.ring.is_some() {
+        in_place(ctx, frame, i, |frame, rect, clip| {
+            decorate_outer(frame, style, rect, clip)
         });
     }
-    let s = frame.scale();
-    let (x0, y0, x1, y1) = clip;
-    let (dx, dy) = shift;
-    let unscrolled = Rect::new(x, y, rect.w, rect.h);
-    let within = Rect::new(
-        (x0 - dx) as f32 / s,
-        (y0 - dy) as f32 / s,
-        (x1 - x0) as f32 / s,
-        (y1 - y0) as f32 / s,
-    );
-    frame.shifted(shift, clip, |f| {
-        paint_node(ctx, f, app, i, unscrolled, within)
+    let ((x, y), shift) = ctx.tree.drawn[i];
+    let unscrolled = Rect::new(x, y, node.rect.w, node.rect.h);
+    let border = style.border.filter(|&(w, c)| w > 0.0 && c.a > 0.0);
+    frame.within_rounded(unscrolled, style.radius, shift, ctx.clips_px[i], |frame| {
+        if style.background.is_some() || !matches!(ctx.elements[i], Content::Box) {
+            in_place(ctx, frame, i, |frame, rect, clip| {
+                if let Some(bg) = style.background {
+                    frame.rect_clipped(rect, 0.0, bg, clip);
+                }
+                paint_node(ctx, frame, app, i, rect, clip, false);
+            });
+        }
+        paint_range(ctx, frame, app, layer, i + 1, node.end as usize);
+        if let Some((w, color)) = border {
+            in_place(ctx, frame, i, |frame, rect, clip| {
+                paint_clipped_border(frame, rect, style.radius, w, color, clip);
+            });
+        }
     });
 }
 
+/// Paints node `i` in `rect` within `clip`, with its background, border and shadow when
+/// `decorated`.
 fn paint_node<A: App>(
     ctx: &Context,
     frame: &mut Frame<'_>,
@@ -143,11 +203,12 @@ fn paint_node<A: App>(
     i: usize,
     rect: Rect,
     clip: Rect,
+    decorated: bool,
 ) {
     let theme = ctx.ink(i);
     let style = &ctx.tree.nodes[i].style;
     let visible = clip.intersect(rect);
-    if !ctx.based[i] {
+    if decorated && !ctx.based[i] {
         decorate(frame, style, rect, clip);
     }
 
@@ -366,7 +427,7 @@ fn paint_node<A: App>(
     }
 }
 
-fn decorate(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) {
+fn decorate_outer(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) {
     let radius = style.radius;
     let opaque = style.background.is_some_and(|c| c.a >= 1.0);
     if let Some(s) = style.shadow {
@@ -389,6 +450,34 @@ fn decorate(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) {
             frame.stroke(&path, w, color, clip);
         }
     }
+}
+
+/// Paints a border inside `rect` within an active outer rounded clip, leaving the inner rounded
+/// area untouched so its inner edge antialiases directly onto the clipped children.
+fn paint_clipped_border(
+    frame: &mut Frame<'_>,
+    rect: Rect,
+    radius: f32,
+    width: f32,
+    color: Color,
+    clip: Rect,
+) {
+    let inner = rect.inset(width, width);
+    if inner.w <= 0.0 || inner.h <= 0.0 {
+        frame.rect_clipped(rect, 0.0, color, clip);
+        return;
+    }
+    let covered = frame.covered(inner, 0.0);
+    frame.within(clip, |f| {
+        f.rect_except(rect, 0.0, color, covered);
+        f.round_corners(inner, (radius - width).max(0.0), color);
+    });
+}
+
+fn decorate(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) {
+    let radius = style.radius;
+    let opaque = style.background.is_some_and(|c| c.a >= 1.0);
+    decorate_outer(frame, style, rect, clip);
     match (style.border, style.background) {
         // Opaque: fill with the border color, then inside, so the inner edge antialiases into it.
         (Some((w, border)), Some(bg)) if opaque => {

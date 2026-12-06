@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use crate::cache::StrokeCache;
 use crate::draw::canvas::{
-    BLEND_COST, Canvas, Covered, IRect, Scratch, Stroke, Tinted, Wall, stroke_area,
+    BLEND_COST, Canvas, Covered, IRect, Scratch, Stroke, Tinted, Wall, corner_tiles, stroke_area,
 };
 use crate::geometry::{pixel, pixel_round, round_half_up};
 use crate::parallel;
@@ -219,6 +219,53 @@ impl Frame<'_> {
         self.shift = (outer.1.0 + shift.0, outer.1.1 + shift.1);
         let result = paint(self);
         (self.limit, self.shift) = outer;
+        result
+    }
+
+    /// Runs `paint` clipped to the rounded rectangle `rect` (moved by `shift` whole physical
+    /// pixels) with corner `radius` (logical pixels), within `clip` (physical pixels), and returns
+    /// its result.
+    ///
+    /// Saves only the four corner squares before `paint` and blends them back outside the corner
+    /// arcs afterward, so nesting allocates nothing once its buffer has grown. For clipping
+    /// containers of `cpui`.
+    #[doc(hidden)]
+    pub fn within_rounded<R>(
+        &mut self,
+        rect: Rect,
+        radius: f32,
+        shift: (i32, i32),
+        (x0, y0, x1, y1): (i32, i32, i32, i32),
+        paint: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let outer = self.limit;
+        let area = rect
+            .to_pixels(self.scale)
+            .translate((self.shift.0 + shift.0, self.shift.1 + shift.1));
+        let clip = outer.intersect(IRect { x0, y0, x1, y1 }).intersect(area);
+        // The corners as they are before `paint`, to be put back outside the arcs after it.
+        let corners = corner_tiles(area, radius * self.scale).map(|(r, tiles)| {
+            let none = IRect::new(0, 0, 0, 0);
+            let tiles = tiles.map(|tile| self.canvas.visible(tile, clip).unwrap_or(none));
+            let bounds = tiles.into_iter().fold(none, IRect::union);
+            // Glyphs not yet drawn there go under the corners.
+            self.settle(bounds);
+            let base = self.scratch.corners.len();
+            for tile in tiles.into_iter().filter(|tile| !tile.is_empty()) {
+                self.canvas.copy_append(tile, &mut self.scratch.corners);
+            }
+            (r, tiles, bounds, base)
+        });
+        self.limit = clip;
+        let result = paint(self);
+        self.limit = outer;
+        if let Some((r, tiles, bounds, base)) = corners {
+            // As do the glyphs drawn inside.
+            self.settle(bounds);
+            let saved = &self.scratch.corners[base..];
+            self.canvas.restore_rounded_corners(area, r, tiles, saved);
+            self.scratch.corners.truncate(base);
+        }
         result
     }
 
