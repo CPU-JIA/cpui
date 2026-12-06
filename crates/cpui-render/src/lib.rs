@@ -11,6 +11,7 @@ pub mod doctest;
 mod draw;
 mod error;
 mod geometry;
+mod gradient;
 mod parallel;
 #[doc(hidden)]
 pub mod png;
@@ -32,7 +33,8 @@ pub use color::Color;
 pub use draw::canvas::{Covered, Stroke};
 pub use draw::frame::{Capture, Frame};
 pub use error::Error;
-pub use geometry::Rect;
+pub use geometry::{Corners, Rect};
+pub use gradient::{ColorStop, GradientShape};
 pub use renderer::{FontSystem, Renderer, Snapshot};
 #[doc(hidden)]
 pub use scale::scale_rgba;

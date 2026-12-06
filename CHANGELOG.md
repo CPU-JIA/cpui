@@ -7,6 +7,23 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Added
 
 - Margins with `m`, `mx`, `my`, `mt`, `mr`, `mb` and `ml`, and absolute position with `absolute` and `top`, `right`, `bottom`, `left` and `inset`, on `Style`, containers and widgets, place an element apart from its neighbors or at a distance from its container's edges without taking space in it. (#253)
+- `Style::bg_gradient` paints a linear or radial `Gradient` over a container's background, from one color through an optional middle one to another, without gray fringes or visible bands. (#257)
+- `Painter::fill_gradient`, `Painter::fill_path_gradient`, `Frame::fill_gradient` and `Frame::fill_path_gradient` fill rounded rectangles and paths with gradients of any number of `ColorStop`s. (#257)
+- `border_dashed` and `border_dotted` draw a container's border in dashes or round dots, spaced evenly around its edges and corners. (#257)
+- `rounded_t`, `rounded_tl` and the methods for the other sides and corners, also with the theme's sizes as `rounded_t_md` and the like, round some corners of a container, and its background, border, shadow, focus ring and clipping follow them. (#257)
+- `Painter::rounded` takes a radius per corner, `Path::rounded_rect` adds a rounded rectangle to a path, and `Frame::stroke_rounded` strokes one with dashes that run on around its corners. (#257)
+
+### Changed
+
+- **Breaking:** `Style::radius` is a `Corners` with a radius per corner, while `Style::rounded` and the `Frame` methods that take a radius still accept one `f32`. (#257)
+
+### Deprecated
+
+- `Frame::rect_corners` is deprecated in favor of `Frame::rect_clipped`, which takes per-corner radii too. (#257)
+
+### Fixed
+
+- Translucent rounded borders no longer show darker dots or lighter gaps where the corners meet the sides. (#257)
 
 ## [0.1.4] - 2026-12-06
 

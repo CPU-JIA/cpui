@@ -10,9 +10,10 @@ use std::hash::{Hash, Hasher};
 use zeno::{self, Origin, Point, Transform, Vector, Verb};
 
 use crate::cache::FxHasher;
-use crate::draw::canvas::{Canvas, IRect, Stroke};
+use crate::draw::canvas::{Canvas, IRect, Ink, Stroke};
 use crate::geometry::pixel;
-use crate::{Color, Frame, Rect};
+use crate::gradient::{ColorStop, GradientShape};
+use crate::{Color, Corners, Frame, Rect};
 
 /// The most dashes a path is stroked with: about as many as a frame's worth of time allows.
 const MAX_DASHES: f32 = 100_000.0;
@@ -485,6 +486,23 @@ impl Path {
         self
     }
 
+    /// Adds the outline of `rect` rounded by `radius`, one or per corner, as a closed subpath.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::Path;
+    /// # use cpui_render::Rect;
+    /// // A tab: only the top corners rounded.
+    /// let mut tab = Path::new();
+    /// tab.rounded_rect(Rect::new(0.0, 0.0, 80.0, 30.0), [6.0, 6.0, 0.0, 0.0]);
+    /// ```
+    pub fn rounded_rect(&mut self, rect: Rect, radius: impl Into<Corners>) -> &mut Self {
+        push_rounded_rect(rect, radius.into(), &mut self.verbs, &mut self.points);
+        self.open = false;
+        self
+    }
+
     pub(crate) fn data(&self) -> (&[Point], &[Verb]) {
         (&self.points, &self.verbs)
     }
@@ -512,6 +530,14 @@ impl Paint<'_> {
     }
 }
 
+/// Appends the geometry of `path`.
+fn copy(path: &Path) -> impl FnOnce(&mut Vec<Verb>, &mut Vec<Point>) + '_ {
+    |verbs, points| {
+        verbs.extend_from_slice(&path.verbs);
+        points.extend_from_slice(&path.points);
+    }
+}
+
 /// Paths copied as a canvas paints them, drawn when its frame is. For the canvases of `cpui`.
 #[doc(hidden)]
 #[derive(Default)]
@@ -519,7 +545,16 @@ pub struct PathList {
     verbs: Vec<Verb>,
     points: Vec<Point>,
     dashes: Vec<f32>,
+    stops: Vec<ColorStop>,
     ops: Vec<PathOp>,
+}
+
+/// What a recorded path is painted with.
+#[derive(Clone, Copy)]
+enum Tone {
+    Solid(Color),
+    /// The stops in `PathList::stops` from `.2.0` to `.2.1`, laid out over an area.
+    Gradient(GradientShape, Rect, (u32, u32)),
 }
 
 struct PathOp {
@@ -527,7 +562,7 @@ struct PathOp {
     ends: (u32, u32, u32),
     /// Without its dashes.
     paint: Paint<'static>,
-    color: Color,
+    tone: Tone,
 }
 
 impl PathList {
@@ -536,12 +571,51 @@ impl PathList {
         self.verbs.clear();
         self.points.clear();
         self.dashes.clear();
+        self.stops.clear();
         self.ops.clear();
     }
 
     /// Copies `path` filled with `rule`: returns its index and a hash of what it draws.
     pub fn fill(&mut self, path: &Path, rule: FillRule, color: Color) -> (u32, u64) {
-        self.push(path, Paint::Fill(rule), &[], color)
+        self.push(copy(path), Paint::Fill(rule), &[], Tone::Solid(color))
+    }
+
+    /// Adds `rect` rounded by `radius`, filled with `color`: returns its index and a hash of what
+    /// it draws.
+    pub fn fill_rounded(&mut self, rect: Rect, radius: Corners, color: Color) -> (u32, u64) {
+        let outline = |v: &mut Vec<Verb>, p: &mut Vec<Point>| push_rounded_rect(rect, radius, v, p);
+        self.push(
+            outline,
+            Paint::Fill(FillRule::NonZero),
+            &[],
+            Tone::Solid(color),
+        )
+    }
+
+    /// Copies `path` filled with `rule` and a gradient of `stops` over `area` as `shape`: returns
+    /// its index and a hash of what it draws.
+    pub fn fill_gradient(
+        &mut self,
+        path: &Path,
+        rule: FillRule,
+        gradient: (GradientShape, &[ColorStop]),
+        area: Rect,
+    ) -> (u32, u64) {
+        let tone = self.gradient(gradient, area);
+        self.push(copy(path), Paint::Fill(rule), &[], tone)
+    }
+
+    /// Adds `rect` rounded by `radius`, filled with a gradient of `stops` over it as `shape`:
+    /// returns its index and a hash of what it draws.
+    pub fn fill_rounded_gradient(
+        &mut self,
+        rect: Rect,
+        radius: Corners,
+        gradient: (GradientShape, &[ColorStop]),
+    ) -> (u32, u64) {
+        let tone = self.gradient(gradient, rect);
+        let outline = |v: &mut Vec<Verb>, p: &mut Vec<Point>| push_rounded_rect(rect, radius, v, p);
+        self.push(outline, Paint::Fill(FillRule::NonZero), &[], tone)
     }
 
     /// Copies `path` stroked with `style`: returns its index and a hash of what it draws.
@@ -550,21 +624,47 @@ impl PathList {
             dashes: &[],
             ..style
         });
-        self.push(path, paint, style.dashes, color)
+        self.push(copy(path), paint, style.dashes, Tone::Solid(color))
     }
 
+    /// Keeps `stops` for a gradient over `area`.
+    fn gradient(&mut self, (shape, stops): (GradientShape, &[ColorStop]), area: Rect) -> Tone {
+        let start = self.stops.len() as u32;
+        self.stops.extend_from_slice(stops);
+        Tone::Gradient(shape, area, (start, self.stops.len() as u32))
+    }
+
+    /// Appends the geometry `outline` writes, painted with `paint`, `dashes` and `tone`.
     fn push(
         &mut self,
-        path: &Path,
+        outline: impl FnOnce(&mut Vec<Verb>, &mut Vec<Point>),
         paint: Paint<'static>,
         dashes: &[f32],
-        color: Color,
+        tone: Tone,
     ) -> (u32, u64) {
+        let (verbs, points) = (self.verbs.len(), self.points.len());
+        outline(&mut self.verbs, &mut self.points);
         let mut h = FxHasher::default();
-        path.verbs.iter().for_each(|&v| (v as u8).hash(&mut h));
-        let floats = path.points.iter().flat_map(|p| [p.x, p.y]).chain(dashes.iter().copied());
+        self.verbs[verbs..].iter().for_each(|&v| (v as u8).hash(&mut h));
+        let floats = self.points[points..].iter().flat_map(|p| [p.x, p.y]);
+        let floats = floats.chain(dashes.iter().copied());
+        let rgba = |c: Color| [c.r, c.g, c.b, c.a];
+        let (color, gradient) = match tone {
+            Tone::Solid(color) => (rgba(color), None),
+            Tone::Gradient(shape, area, (from, to)) => {
+                let stops = &self.stops[from as usize..to as usize];
+                let stops = stops.iter().flat_map(move |s| [s.at].into_iter().chain(rgba(s.color)));
+                let shape = match shape {
+                    GradientShape::Linear(angle) => [1.0, angle],
+                    GradientShape::Radial => [2.0, 0.0],
+                };
+                let area = [area.x, area.y, area.w, area.h];
+                ([0.0; 4], Some(shape.into_iter().chain(area).chain(stops)))
+            }
+        };
         floats
-            .chain([color.r, color.g, color.b, color.a])
+            .chain(color)
+            .chain(gradient.into_iter().flatten())
             .for_each(|f| f.to_bits().hash(&mut h));
         match paint {
             Paint::Fill(rule) => rule.hash(&mut h),
@@ -573,12 +673,10 @@ impl PathList {
                 [s.width, s.miter_limit, s.dash_offset].map(f32::to_bits).hash(&mut h);
             }
         }
-        self.verbs.extend_from_slice(&path.verbs);
-        self.points.extend_from_slice(&path.points);
         self.dashes.extend_from_slice(dashes);
         let ends = (self.verbs.len(), self.points.len(), self.dashes.len());
         let ends = (ends.0 as u32, ends.1 as u32, ends.2 as u32);
-        self.ops.push(PathOp { ends, paint, color });
+        self.ops.push(PathOp { ends, paint, tone });
         (self.ops.len() as u32 - 1, h.finish())
     }
 
@@ -586,7 +684,7 @@ impl PathList {
     pub fn draw(&self, index: u32, frame: &mut Frame<'_>, offset: (f32, f32), clip: Rect) {
         let index = index as usize;
         let start = index.checked_sub(1).map_or((0, 0, 0), |i| self.ops[i].ends);
-        let PathOp { ends, paint, color } = self.ops[index];
+        let PathOp { ends, paint, tone } = self.ops[index];
         let range = |a: u32, b: u32| a as usize..b as usize;
         let data = (
             &self.points[range(start.1, ends.1)],
@@ -598,7 +696,13 @@ impl PathList {
             }
             fill => fill,
         };
-        frame.draw_path(data, offset, paint, color, clip);
+        match tone {
+            Tone::Solid(color) => frame.draw_path(data, offset, paint, color, clip),
+            Tone::Gradient(shape, area, (from, to)) => {
+                let stops = &self.stops[from as usize..to as usize];
+                frame.draw_path_gradient(data, offset, paint, (shape, stops, area), clip)
+            }
+        }
     }
 }
 
@@ -719,6 +823,44 @@ pub(crate) fn write_strokes(shapes: &[Stroke], verbs: &mut Vec<Verb>, points: &m
     }
 }
 
+/// Appends the outline of `rect` rounded by `radius`, each capped at half the short side, as one
+/// closed subpath, starting where the top left corner ends.
+pub(crate) fn push_rounded_rect(
+    rect: Rect,
+    radius: Corners,
+    verbs: &mut Vec<Verb>,
+    points: &mut Vec<Point>,
+) {
+    let limit = (rect.w.min(rect.h) / 2.0).max(0.0);
+    let [tl, tr, br, bl] = radius.to_array().map(|r| r.clamp(0.0, limit));
+    let (x0, y0, x1, y1) = (rect.x, rect.y, rect.right(), rect.bottom());
+    let quarter = std::f32::consts::FRAC_PI_2;
+    verbs.push(Verb::MoveTo);
+    points.push(Point::new(x0 + tl, y0));
+    for (r, (cx, cy), from, (x, y)) in [
+        (tr, (x1 - tr, y0 + tr), -quarter, (x1 - tr, y0)),
+        (br, (x1 - br, y1 - br), 0.0, (x1, y1 - br)),
+        (bl, (x0 + bl, y1 - bl), quarter, (x0 + bl, y1)),
+        (tl, (x0 + tl, y0 + tl), 2.0 * quarter, (x0, y0 + tl)),
+    ] {
+        verbs.push(Verb::LineTo);
+        points.push(Point::new(x, y));
+        if r > 0.0 {
+            push_arc(
+                verbs,
+                points,
+                (cx, cy),
+                r,
+                from,
+                from + quarter,
+                true,
+                false,
+            );
+        }
+    }
+    verbs.push(Verb::Close);
+}
+
 /// Returns the rounded-cap/join `zeno::Stroke` used by [`Frame::stroke`](crate::Frame::stroke).
 pub(crate) fn round_stroke(width: f32, scale: f32) -> zeno::Stroke<'static> {
     let mut stroke = zeno::Stroke::new(width * scale);
@@ -762,7 +904,7 @@ pub(crate) fn rasterize_to_canvas(
     style: zeno::Style<'_>,
     transform: Transform,
     shift: (i32, i32),
-    color: u32,
+    ink: Ink<'_>,
     area: IRect,
     zeno: &mut zeno::Scratch,
     mask: &mut Vec<u8>,
@@ -786,7 +928,10 @@ pub(crate) fn rasterize_to_canvas(
             (shift.1 - area.y0) as f32,
         ))
         .render_into(&mut mask[..len], Some(w));
-    canvas.coverage(area, &mask[..len], color, area);
+    match ink {
+        Ink::Color(color) => canvas.coverage(area, &mask[..len], color, area),
+        Ink::Shade(shade) => canvas.shade_coverage(area, &mask[..len], shade, area),
+    }
 }
 
 /// Rasterizes [`Stroke`] primitives into an owned coverage mask matching `area`, for `StrokeCache`.
@@ -842,7 +987,7 @@ pub(crate) fn draw_strokes_direct(
         style,
         transform,
         shift,
-        color,
+        Ink::Color(color),
         v,
         &mut scratch.zeno,
         &mut scratch.mask,

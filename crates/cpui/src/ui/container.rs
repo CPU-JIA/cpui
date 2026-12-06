@@ -5,7 +5,8 @@ use cpui_render::Color;
 use super::{Kind, Response, Ui};
 use crate::element::Content;
 use crate::layout::Place;
-use crate::style::{Edges, Length, Look, Sizing, Style};
+use crate::style::{Edges, Gradient, Length, Look, Sizing, Style};
+use crate::theme::Theme;
 
 #[derive(Debug, Clone, Copy)]
 enum Mode {
@@ -62,6 +63,26 @@ macro_rules! styled {
             pub fn $name(mut self, $($arg: $ty),*) -> Self {
                 self.style = self.style.$name($($arg),*);
                 self
+            }
+        )*
+    };
+}
+
+/// Rounds some corners with a theme radius, as the `rounded_sm` family does all of them.
+macro_rules! themed_corners {
+    ($($name:ident => $side:ident($radius:expr), $size:literal, $which:literal;)*) => {
+        $(
+            #[doc = concat!("Rounds ", $which, " with ", $size, ".")]
+            ///
+            /// # Examples
+            ///
+            /// ```
+            #[doc = concat!("# cpui::doctest::show(move |ui| {\nui.row().p(8).bg_muted().", stringify!($name), "().children(|ui| {\n    ui.text(\"Content\");\n});\n# });")]
+            /// ```
+            pub fn $name(self) -> Self {
+                let radius: fn(&Theme) -> f32 = $radius;
+                let radius = radius(&self.ui.ctx.theme);
+                self.$side(radius)
             }
         )*
     };
@@ -152,8 +173,20 @@ impl<'u, 'a> Container<'u, 'a> {
         flex_col() => ".flex_col()";
         flex_wrap() => ".flex_wrap().gap(4)";
         bg(color: Color) => ".bg(cpui::Color::hex(0xf4f4f5))";
+        bg_gradient(gradient: Gradient) => ".bg_gradient(cpui::Gradient::linear(90.0, cpui::Color::hex(0xf4f4f5), cpui::Color::hex(0xe4e4e7)))";
         rounded(radius: impl Length) => ".rounded(6)";
+        rounded_t(radius: impl Length) => ".rounded(6).rounded_t(0)";
+        rounded_r(radius: impl Length) => ".rounded(6).rounded_r(0)";
+        rounded_b(radius: impl Length) => ".rounded(6).rounded_b(0)";
+        rounded_l(radius: impl Length) => ".rounded(6).rounded_l(0)";
+        rounded_tl(radius: impl Length) => ".rounded(6).rounded_tl(0)";
+        rounded_tr(radius: impl Length) => ".rounded(6).rounded_tr(0)";
+        rounded_br(radius: impl Length) => ".rounded(6).rounded_br(0)";
+        rounded_bl(radius: impl Length) => ".rounded(6).rounded_bl(0)";
         border(width: impl Length, color: Color) => ".border(1, cpui::Color::hex(0xe4e4e7))";
+        border_dashed() => ".border(1, cpui::Color::hex(0xa1a1aa)).border_dashed()";
+        border_dotted() => ".border(2, cpui::Color::hex(0xa1a1aa)).border_dotted()";
+        border_solid() => ".border(1, cpui::Color::hex(0xe4e4e7)).border_dashed().border_solid()";
         overflow_hidden() => ".w(80).overflow_hidden()";
         shadow(blur: impl Length, offset: impl Length, color: Color) => ".shadow(12, 2, cpui::Color::hex(0x000000).alpha(0.1))";
         ring(width: impl Length, color: Color) => ".ring(3, cpui::Color::hex(0x2563eb).alpha(0.3))";
@@ -242,6 +275,41 @@ impl<'u, 'a> Container<'u, 'a> {
     /// ```
     pub fn rounded_full(self) -> Self {
         self.rounded(9999)
+    }
+
+    themed_corners! {
+        rounded_t_sm => rounded_t(|t| t.radius_sm), "the theme's [`radius_sm`](crate::Theme::radius_sm)", "the top corners";
+        rounded_t_md => rounded_t(|t| t.radius), "the theme's control [`radius`](crate::Theme::radius)", "the top corners";
+        rounded_t_lg => rounded_t(|t| t.radius_lg), "the theme's [`radius_lg`](crate::Theme::radius_lg)", "the top corners";
+        rounded_t_full => rounded_t(|_| 9999.0), "a radius large enough to round them fully", "the top corners";
+        rounded_r_sm => rounded_r(|t| t.radius_sm), "the theme's [`radius_sm`](crate::Theme::radius_sm)", "the right corners";
+        rounded_r_md => rounded_r(|t| t.radius), "the theme's control [`radius`](crate::Theme::radius)", "the right corners";
+        rounded_r_lg => rounded_r(|t| t.radius_lg), "the theme's [`radius_lg`](crate::Theme::radius_lg)", "the right corners";
+        rounded_r_full => rounded_r(|_| 9999.0), "a radius large enough to round them fully", "the right corners";
+        rounded_b_sm => rounded_b(|t| t.radius_sm), "the theme's [`radius_sm`](crate::Theme::radius_sm)", "the bottom corners";
+        rounded_b_md => rounded_b(|t| t.radius), "the theme's control [`radius`](crate::Theme::radius)", "the bottom corners";
+        rounded_b_lg => rounded_b(|t| t.radius_lg), "the theme's [`radius_lg`](crate::Theme::radius_lg)", "the bottom corners";
+        rounded_b_full => rounded_b(|_| 9999.0), "a radius large enough to round them fully", "the bottom corners";
+        rounded_l_sm => rounded_l(|t| t.radius_sm), "the theme's [`radius_sm`](crate::Theme::radius_sm)", "the left corners";
+        rounded_l_md => rounded_l(|t| t.radius), "the theme's control [`radius`](crate::Theme::radius)", "the left corners";
+        rounded_l_lg => rounded_l(|t| t.radius_lg), "the theme's [`radius_lg`](crate::Theme::radius_lg)", "the left corners";
+        rounded_l_full => rounded_l(|_| 9999.0), "a radius large enough to round them fully", "the left corners";
+        rounded_tl_sm => rounded_tl(|t| t.radius_sm), "the theme's [`radius_sm`](crate::Theme::radius_sm)", "the top left corner";
+        rounded_tl_md => rounded_tl(|t| t.radius), "the theme's control [`radius`](crate::Theme::radius)", "the top left corner";
+        rounded_tl_lg => rounded_tl(|t| t.radius_lg), "the theme's [`radius_lg`](crate::Theme::radius_lg)", "the top left corner";
+        rounded_tl_full => rounded_tl(|_| 9999.0), "a radius large enough to round them fully", "the top left corner";
+        rounded_tr_sm => rounded_tr(|t| t.radius_sm), "the theme's [`radius_sm`](crate::Theme::radius_sm)", "the top right corner";
+        rounded_tr_md => rounded_tr(|t| t.radius), "the theme's control [`radius`](crate::Theme::radius)", "the top right corner";
+        rounded_tr_lg => rounded_tr(|t| t.radius_lg), "the theme's [`radius_lg`](crate::Theme::radius_lg)", "the top right corner";
+        rounded_tr_full => rounded_tr(|_| 9999.0), "a radius large enough to round them fully", "the top right corner";
+        rounded_br_sm => rounded_br(|t| t.radius_sm), "the theme's [`radius_sm`](crate::Theme::radius_sm)", "the bottom right corner";
+        rounded_br_md => rounded_br(|t| t.radius), "the theme's control [`radius`](crate::Theme::radius)", "the bottom right corner";
+        rounded_br_lg => rounded_br(|t| t.radius_lg), "the theme's [`radius_lg`](crate::Theme::radius_lg)", "the bottom right corner";
+        rounded_br_full => rounded_br(|_| 9999.0), "a radius large enough to round them fully", "the bottom right corner";
+        rounded_bl_sm => rounded_bl(|t| t.radius_sm), "the theme's [`radius_sm`](crate::Theme::radius_sm)", "the bottom left corner";
+        rounded_bl_md => rounded_bl(|t| t.radius), "the theme's control [`radius`](crate::Theme::radius)", "the bottom left corner";
+        rounded_bl_lg => rounded_bl(|t| t.radius_lg), "the theme's [`radius_lg`](crate::Theme::radius_lg)", "the bottom left corner";
+        rounded_bl_full => rounded_bl(|_| 9999.0), "a radius large enough to round them fully", "the bottom left corner";
     }
 
     /// A 1 logical pixel border in the theme's [`border`](crate::Theme::border) color.

@@ -2,12 +2,14 @@
 
 use std::hash::{Hash, Hasher};
 
-use cpui_render::{Color, Direction, Font, Frame, PathList, Rect, Stroke};
+use cpui_render::{
+    Color, Corners, Direction, Font, Frame, LineCap, PathList, Rect, Stroke, StrokeStyle,
+};
 
 use crate::app::App;
 use crate::context::Context;
 use crate::element::{Cmd, Content, ReplayPath};
-use crate::style::{Align, Style};
+use crate::style::{Align, BorderStyle, Style};
 use crate::theme::Theme;
 use crate::ui::Shapes;
 
@@ -106,7 +108,7 @@ fn paint_range<A: App>(
             continue;
         }
         let has_inner = i + 1 < node.end as usize || !matches!(ctx.elements[i], Content::Box);
-        if node.style.clip && node.style.radius > 0.0 && has_inner {
+        if node.style.clip && node.style.radius.max() > 0.0 && has_inner {
             paint_rounded_clip(ctx, frame, app, layer, i);
             i = node.end as usize;
             continue;
@@ -177,10 +179,17 @@ fn paint_rounded_clip<A: App>(
     let unscrolled = Rect::new(x, y, node.rect.w, node.rect.h);
     let border = style.border.filter(|&(w, c)| w > 0.0 && c.a > 0.0);
     frame.within_rounded(unscrolled, style.radius, shift, ctx.clips_px[i], |frame| {
-        if style.background.is_some() || !matches!(ctx.elements[i], Content::Box) {
+        let filled = style.background.is_some() || style.gradient.is_some();
+        if filled || !matches!(ctx.elements[i], Content::Box) {
             in_place(ctx, frame, i, |frame, rect, clip| {
                 if let Some(bg) = style.background {
                     frame.rect_clipped(rect, 0.0, bg, clip);
+                }
+                if let Some(gradient) = style.gradient {
+                    let w = solid_width(style);
+                    let (stops, n) = gradient.stops();
+                    let inner = rect.inset(w, w);
+                    frame.fill_gradient(inner, 0.0, gradient.shape, &stops[..n], clip);
                 }
                 paint_node(ctx, frame, app, i, rect, clip, false);
             });
@@ -188,7 +197,14 @@ fn paint_rounded_clip<A: App>(
         paint_range(ctx, frame, app, layer, i + 1, node.end as usize);
         if let Some((w, color)) = border {
             in_place(ctx, frame, i, |frame, rect, clip| {
-                paint_clipped_border(frame, rect, style.radius, w, color, clip);
+                match style.border_style {
+                    BorderStyle::Solid => {
+                        paint_clipped_border(frame, rect, style.radius, w, color, clip)
+                    }
+                    broken => {
+                        paint_broken_border(frame, rect, style.radius, (w, color, broken), clip)
+                    }
+                }
             });
         }
     });
@@ -439,14 +455,15 @@ fn decorate_outer(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) 
     }
     if let Some((w, color)) = style.ring {
         let outer = Rect::new(rect.x - w, rect.y - w, rect.w + 2.0 * w, rect.h + 2.0 * w);
-        if opaque || radius <= 0.0 {
+        if opaque || radius.max() <= 0.0 {
             // Skipping the box is enough: an opaque fill covers its corners next.
             let covered = frame.covered(rect, radius);
-            frame.within(clip, |f| f.rect_except(outer, radius + w, color, covered));
+            let around = radius.map(|r| r + w);
+            frame.within(clip, |f| f.rect_except(outer, around, color, covered));
         } else {
             // One path, so a translucent ring has no darker seams where its parts meet.
             let middle = rect.inset(-w / 2.0, -w / 2.0);
-            let path = Stroke::rounded_rect(middle, radius + w / 2.0);
+            let path = Stroke::rounded_rect(middle, radius.map(|r| r + w / 2.0));
             frame.stroke(&path, w, color, clip);
         }
     }
@@ -457,7 +474,7 @@ fn decorate_outer(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) 
 fn paint_clipped_border(
     frame: &mut Frame<'_>,
     rect: Rect,
-    radius: f32,
+    radius: Corners,
     width: f32,
     color: Color,
     clip: Rect,
@@ -470,7 +487,7 @@ fn paint_clipped_border(
     let covered = frame.covered(inner, 0.0);
     frame.within(clip, |f| {
         f.rect_except(rect, 0.0, color, covered);
-        f.round_corners(inner, (radius - width).max(0.0), color);
+        f.round_corners(inner, radius.map(|r| (r - width).max(0.0)), color);
     });
 }
 
@@ -478,17 +495,18 @@ fn decorate(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) {
     let radius = style.radius;
     let opaque = style.background.is_some_and(|c| c.a >= 1.0);
     decorate_outer(frame, style, rect, clip);
-    match (style.border, style.background) {
+    let solid = style.border.filter(|_| style.border_style == BorderStyle::Solid);
+    match (solid, style.background) {
         // Opaque: fill with the border color, then inside, so the inner edge antialiases into it.
         (Some((w, border)), Some(bg)) if opaque => {
             frame.rect_clipped(rect, radius, border, clip);
-            frame.rect_clipped(rect.inset(w, w), (radius - w).max(0.0), bg, clip);
+            frame.rect_clipped(rect.inset(w, w), radius.map(|r| (r - w).max(0.0)), bg, clip);
         }
         (Some((w, border)), bg) => {
             if let Some(bg) = bg {
                 frame.rect_clipped(rect, radius, bg, clip);
             }
-            if radius > 0.0 {
+            if radius.max() > 0.0 {
                 outline(frame, rect, radius, w, border, clip);
             } else {
                 let covered = frame.covered(rect.inset(w, w), 0.0);
@@ -498,36 +516,144 @@ fn decorate(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) {
         (None, Some(bg)) => frame.rect_clipped(rect, radius, bg, clip),
         (None, None) => {}
     }
+    if let Some(gradient) = style.gradient {
+        let w = solid_width(style);
+        let inner = radius.map(|r| (r - w).max(0.0));
+        let (stops, n) = gradient.stops();
+        frame.fill_gradient(rect.inset(w, w), inner, gradient.shape, &stops[..n], clip);
+    }
+    if let Some((w, color)) = style.border.filter(|_| solid.is_none()) {
+        paint_broken_border(frame, rect, radius, (w, color, style.border_style), clip);
+    }
 }
 
-/// Strokes `width` inside a rounded rect, leaving the inside clear.
-fn outline(frame: &mut Frame<'_>, rect: Rect, radius: f32, width: f32, color: Color, clip: Rect) {
-    let r = radius.min(rect.w / 2.0).min(rect.h / 2.0);
+/// The width of a solid border, which a gradient stays inside; dashes and dots are drawn over it.
+fn solid_width(style: &Style) -> f32 {
+    match (style.border, style.border_style) {
+        (Some((w, _)), BorderStyle::Solid) => w,
+        _ => 0.0,
+    }
+}
+
+/// Draws a dashed or dotted border inside `rect`, its pattern stretched to fit the edges evenly.
+fn paint_broken_border(
+    frame: &mut Frame<'_>,
+    rect: Rect,
+    radius: Corners,
+    (width, color, kind): (f32, Color, BorderStyle),
+    clip: Rect,
+) {
+    let middle = rect.inset(width / 2.0, width / 2.0);
+    if width <= 0.0 || middle.w <= 0.0 || middle.h <= 0.0 {
+        return;
+    }
+    let limit = middle.w.min(middle.h) / 2.0;
+    let radius = radius.map(|r| (r - width / 2.0).clamp(0.0, limit));
+    let arcs: f32 = radius.to_array().iter().sum();
+    let length = 2.0 * (middle.w + middle.h) - (2.0 - std::f32::consts::FRAC_PI_2) * arcs;
+    let (period, cap) = match kind {
+        BorderStyle::Dotted => (2.0 * width, LineCap::Round),
+        _ => (6.0 * width, LineCap::Butt),
+    };
+    // A whole number of periods, so the pattern does not break where the outline starts.
+    let period = length / (length / period).round().max(1.0);
+    let dashes = match kind {
+        BorderStyle::Dotted => [0.0, period],
+        _ => [period / 2.0, period / 2.0],
+    };
+    let style = StrokeStyle::new(width).cap(cap).dash(&dashes, 0.0);
+    frame.stroke_rounded(middle, radius, style, color, clip);
+}
+
+/// Strokes `width` inside a rounded rect, leaving the inside clear, each pixel once so that a
+/// translucent border has no darker seams: the sides between the corners, and in each corner's
+/// square an arc, or a square rounded outside where the radius is under `width`. The squares end
+/// on whole physical pixels, where the sides start.
+fn outline(
+    frame: &mut Frame<'_>,
+    rect: Rect,
+    radius: Corners,
+    width: f32,
+    color: Color,
+    clip: Rect,
+) {
+    let limit = (rect.w / 2.0).min(rect.h / 2.0);
+    if width >= limit {
+        return frame.rect_clipped(rect, radius, color, clip);
+    }
+    let radius = radius.map(|r| r.clamp(0.0, limit));
+    let scale = frame.scale();
+    // Toward the corner, so that a side takes over before its arc ends.
+    let (before, after) = (
+        |v: f32| (v * scale).floor() / scale,
+        |v: f32| (v * scale).ceil() / scale,
+    );
+    // A quarter of a physical pixel, so a clip on a pixel edge rounds to it.
+    let nudge = 0.25 / scale;
     let (x0, y0, x1, y1) = (rect.x, rect.y, rect.right(), rect.bottom());
-    let (across, down) = (rect.w - 2.0 * r, rect.h - 2.0 * r);
+    let [tl, tr, br, bl] = radius.to_array();
+    let reach = |r: f32| r.max(width);
+    let (left, right) = (before(x0 + reach(tl)), after(x1 - reach(tr)));
+    let (left_b, right_b) = (before(x0 + reach(bl)), after(x1 - reach(br)));
+    let (top, bottom) = (before(y0 + reach(tl)), after(y1 - reach(bl)));
+    let (top_r, bottom_r) = (before(y0 + reach(tr)), after(y1 - reach(br)));
     for edge in [
-        Rect::new(x0 + r, y0, across, width),
-        Rect::new(x0 + r, y1 - width, across, width),
-        Rect::new(x0, y0 + r, width, down),
-        Rect::new(x1 - width, y0 + r, width, down),
+        Rect::new(left, y0, right - left, width),
+        Rect::new(left_b, y1 - width, right_b - left_b, width),
+        Rect::new(x0, top, width, bottom - top),
+        Rect::new(x1 - width, top_r, width, bottom_r - top_r),
     ] {
         frame.rect_clipped(edge, 0.0, color, clip);
     }
-    // Arcs are stroked separately to touch only the corners.
-    let arc = r - width / 2.0;
     let quarter = std::f32::consts::FRAC_PI_2;
-    for (cx, cy, from) in [
-        (x0 + r, y0 + r, -2.0 * quarter),
-        (x1 - r, y0 + r, -quarter),
-        (x1 - r, y1 - r, 0.0),
-        (x0 + r, y1 - r, quarter),
+    let out = width + 1.0;
+    // Each corner: its radius, the arc's center and start, and its square, reaching outward.
+    for (r, (cx, cy), from, (a, b, c, d), corner) in [
+        (
+            tl,
+            (x0 + tl, y0 + tl),
+            -2.0 * quarter,
+            (x0 - out, y0 - out, left, top),
+            0,
+        ),
+        (
+            tr,
+            (x1 - tr, y0 + tr),
+            -quarter,
+            (right, y0 - out, x1 + out, top_r),
+            1,
+        ),
+        (
+            br,
+            (x1 - br, y1 - br),
+            0.0,
+            (right_b, bottom_r, x1 + out, y1 + out),
+            2,
+        ),
+        (
+            bl,
+            (x0 + bl, y1 - bl),
+            quarter,
+            (x0 - out, bottom, left_b, y1 + out),
+            3,
+        ),
     ] {
-        frame.stroke(
-            &[Stroke::Arc(cx, cy, arc, from, from + quarter)],
-            width,
-            color,
-            clip,
+        let square = Rect::new(
+            a + nudge,
+            b + nudge,
+            c - a - 2.0 * nudge,
+            d - b - 2.0 * nudge,
         );
+        let square = clip.intersect(square);
+        if r >= width {
+            let arc = Stroke::Arc(cx, cy, r - width / 2.0, from, from + quarter);
+            frame.stroke(&[arc], width, color, square);
+        } else {
+            // All border: the square of the corner, rounded on its outer corner only.
+            let mut radii = [0.0; 4];
+            radii[corner] = r;
+            frame.rect_clipped(rect, radii, color, square);
+        }
     }
 }
 

@@ -3,7 +3,7 @@
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
-use cpui_render::{Color, Font, Rect, Renderer};
+use cpui_render::{Color, Font, GradientShape, Rect, Renderer};
 
 use super::text::union;
 use super::{Context, exact_scale};
@@ -87,11 +87,13 @@ impl Context {
             let style = &node.style;
             let has_content = !matches!(self.elements[i], Content::Box);
             let empty = style.background.is_none_or(|c| c.a <= 0.0)
+                && style.gradient.is_none()
                 && style.border.is_none()
                 && style.outset() == 0.0
                 && self.opacities[i] >= 1.0;
             let plain = style.background.is_some_and(|c| c.a >= 1.0)
-                && style.radius == 0.0
+                && style.gradient.is_none()
+                && style.radius.max() == 0.0
                 && style.border.is_none()
                 && style.outset() == 0.0
                 && self.opacities[i] >= 1.0;
@@ -116,7 +118,7 @@ impl Context {
             let blocked = visible_rect
                 && (non_base_overflow.is_some_and(over) || self.non_base.iter().any(|&r| over(r)));
             let take = parent_ok && plain && i != 0 && !blocked;
-            let rounded_clip = style.clip && style.radius > 0.0;
+            let rounded_clip = style.clip && style.radius.max() > 0.0;
             self.chain.push(parent_ok && !has_content && !rounded_clip && (empty || take));
             self.based.push(take);
             if take
@@ -244,7 +246,8 @@ impl Context {
         let style = &self.tree.nodes[start].style;
         // Its own background and edges stay in place.
         let plain = matches!(self.elements[start], Content::Box)
-            && style.radius == 0.0
+            && style.gradient.is_none()
+            && style.radius.max() == 0.0
             && style.border.is_none()
             && style.outset() == 0.0
             && self.opacities[start] >= 1.0;
@@ -276,7 +279,8 @@ impl Context {
                     && r.bottom() >= clip.bottom();
                 around
                     && matches!(self.elements[k], Content::Box)
-                    && node.style.radius == 0.0
+                    && node.style.gradient.is_none()
+                    && node.style.radius.max() == 0.0
                     && node.style.border.is_none()
                     && node.style.outset() == 0.0
             };
@@ -442,7 +446,7 @@ impl Context {
         // Shadows and focus rings draw outside; 2 more pixels cover text antialiasing.
         let ink = self.reach(i, 2.0);
         let mut h = FxHasher(0);
-        for v in [node.rect.w, node.rect.h, style.radius] {
+        for v in [node.rect.w, node.rect.h].into_iter().chain(style.radius.to_array()) {
             v.to_bits().hash(&mut h);
         }
         style.clip.hash(&mut h);
@@ -455,6 +459,14 @@ impl Context {
             e.to_bits().hash(&mut h);
         }
         hash_color(style.background, &mut h);
+        if let Some(g) = style.gradient {
+            match g.shape {
+                GradientShape::Linear(angle) => angle.to_bits().hash(&mut h),
+                _ => u32::MAX.hash(&mut h),
+            }
+            (g.colors, g.at, g.via).hash(&mut h);
+        }
+        style.border_style.hash(&mut h);
         for (width, color) in [style.border, style.ring].into_iter().flatten() {
             width.to_bits().hash(&mut h);
             hash_color(Some(color), &mut h);
@@ -599,7 +611,7 @@ impl Context {
     fn under_rounded_clip(&self, mut i: usize) -> bool {
         loop {
             let node = &self.tree.nodes[i];
-            if node.style.clip && node.style.radius > 0.0 {
+            if node.style.clip && node.style.radius.max() > 0.0 {
                 return true;
             }
             if node.parent == NONE || node.float.is_some() {
