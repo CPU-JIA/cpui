@@ -1,15 +1,12 @@
-name: Question · 提问
-description: How to do something, or why CPUI does it that way. 怎么实现某个效果，或为什么这样设计。
+name: Question
+description: Ask how to do something, or why it works as it does.
 type: Task
 labels: ["question"]
 body:
   - type: textarea
     id: question
     attributes:
-      label: Your question · 你的问题
+      label: Question
+      placeholder: What you want to know, and what you have tried or read.
     validations:
       required: true
-  - type: textarea
-    id: read
-    attributes:
-      label: What you have read · 看过哪些文档

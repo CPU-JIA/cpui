@@ -3,18 +3,19 @@
 //
 // - Type: from the form it follows, else from a `fix:`, `feat:` or `docs:` title. A type already
 //   set is kept.
-// - Platform labels: only where the issue concerns those platforms alone, as the form's field says
-//   or the start of the title does. Where a problem was seen is not enough, and "Windows" at the
-//   start of a sentence may mean windows, so a title counts only in the forms below.
+// - Platform labels: the platforms chosen in the form, or named at the start of the title.
+//   "Windows" at the start of a sentence may mean windows, so a title counts only in the forms
+//   below.
 // - Documentation and question forms get their label too.
 //
 // Anything unclear is left for a maintainer. Labels are only added, and no comment is posted.
 
+// The first heading of each form, and of earlier ones, which tools still copy.
 const FORMS = [
-  { heading: "What happened", type: "Bug" },
-  { heading: "What you are building", type: "Feature" },
-  { heading: "Page or item", type: "Task", label: "documentation" },
-  { heading: "Your question", type: "Task", label: "question" },
+  { heading: /^### (Bug description|What happened)/m, type: "Bug" },
+  { heading: /^### (Use case|What you are building)/m, type: "Feature" },
+  { heading: /^### Page or item/m, type: "Task", label: "documentation" },
+  { heading: /^### Question/m, type: "Task", label: "question" },
 ];
 
 const TITLES = [
@@ -30,7 +31,7 @@ const PLATFORMS = [
   ["linux", /Linux/, /^(\[linux\]|((on|in) )?(linux|wayland|x11)\b)/i],
   ["android", /Android/, /^(\[android\]|((on|in) )?android\b)/i],
   ["ios", /\biOS\b/, /^(\[ios\]|((on|in) )?ios\b)/i],
-  ["web", /Browser/, /^(\[web\]|\[wasm\]|wasm\b|in (the |a )?browser\b)/i],
+  ["web", /\bWeb\b/, /^(\[web\]|\[wasm\]|wasm\b|in (the |a )?browser\b)/i],
 ];
 
 // The answer under a form's heading; "" without the heading.
@@ -43,7 +44,7 @@ module.exports = async ({ github, context, core }) => {
   const { owner, repo } = context.repo;
   const issue = context.payload.issue;
   const body = issue.body ?? "";
-  const form = FORMS.find(({ heading }) => new RegExp(`^### ${heading}`, "m").test(body));
+  const form = FORMS.find(({ heading }) => heading.test(body));
   const type = form?.type ?? TITLES.find(([title]) => title.test(issue.title))?.[1];
 
   if (type && !issue.type) {
@@ -52,7 +53,8 @@ module.exports = async ({ github, context, core }) => {
     if (data.type?.name !== type) core.warning(`The type ${type} was not set.`);
   }
 
-  const field = answer(body, "Only on these platforms") || answer(body, "Only for these platforms");
+  // "All platforms" names none; the earlier single "Platform" field said where a problem was seen.
+  const field = answer(body, "Platforms");
   // Tags before the platform, such as "[提案]", do not count.
   const title = issue.title.replace(/^\s*\[(?!windows|macos|linux|android|ios|web|wasm)[^\]]*\]\s*/i, "");
   const platforms = PLATFORMS.filter(([, named, starts]) => named.test(field) || starts.test(title));
