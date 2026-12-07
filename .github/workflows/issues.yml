@@ -1,4 +1,4 @@
-# Gives a new issue its type and platform labels. See .github/scripts/triage.js.
+# Labels a new issue: its type and platforms, or that it needs triage. See .github/scripts/triage.js.
 name: Issues
 
 on:

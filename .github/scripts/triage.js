@@ -7,6 +7,7 @@
 //   "Windows" at the start of a sentence may mean windows, so a title counts only in the forms
 //   below.
 // - Documentation and question forms get their label too.
+// - An issue that follows no form is labelled `needs triage`, unless a maintainer or a bot filed it.
 //
 // Anything unclear is left for a maintainer. Labels are only added, and no comment is posted.
 
@@ -53,12 +54,16 @@ module.exports = async ({ github, context, core }) => {
     if (data.type?.name !== type) core.warning(`The type ${type} was not set.`);
   }
 
+  // Forms bind only the web page, so this is how a maintainer sees what came past them.
+  const outside = !["OWNER", "MEMBER", "COLLABORATOR"].includes(issue.author_association);
+  const unfiled = !form && outside && issue.user.type !== "Bot" && "needs triage";
+
   // "All platforms" names none; the earlier single "Platform" field said where a problem was seen.
   const field = answer(body, "Platforms");
   // Tags before the platform, such as "[提案]", do not count.
   const title = issue.title.replace(/^\s*\[(?!windows|macos|linux|android|ios|web|wasm)[^\]]*\]\s*/i, "");
   const platforms = PLATFORMS.filter(([, named, starts]) => named.test(field) || starts.test(title));
-  const labels = [form?.label, ...platforms.map(([name]) => `platform: ${name}`)]
+  const labels = [form?.label, unfiled, ...platforms.map(([name]) => `platform: ${name}`)]
     .filter((label) => label && !issue.labels.some((had) => had.name === label));
   if (labels.length) {
     await github.rest.issues.addLabels({ owner, repo, issue_number: issue.number, labels });
