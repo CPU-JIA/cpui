@@ -179,7 +179,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | 弹出层 | `popover`、`hover_card`、`dropdown_menu`、`context_menu`、`menu_item`、`submenu`、`dialog`、`drawer`、`alert_dialog` |
 | 菜单栏 | `menu_bar`、`menu`，其中使用 `menu_item`、`submenu`、`menu_separator`、`menu_label` |
 | 分组 | `card`、`collapsible`、`accordion`、`separator` |
-| 图片、图标 | `image`、`icon` |
+| 图片、图标 | `image`、`icon`；按钮、菜单项等组件的 `icon` 接受 `IconName` 或 `&Bitmap` |
 | 自定义绘制 | `canvas`、`custom_area` |
 | 容器 | `row`、`column`、`flow`、`grid`、`scroll`、`container`、`overlay`、`list` |
 
@@ -671,6 +671,8 @@ fn main() -> Result<(), cpui::Error> {
 `target.snapshot()` 返回最近一帧的像素，用于截图对比。`ctx.accessibility()` 返回无障碍树，可在其中按角色和名称查找组件。
 
 `Offscreen::new_transparent` 创建不画窗口背景、保留逐像素透明度的目标，供自行合成界面的宿主使用，例如叠加在游戏画面上的纹理。它的快照是预乘透明度的像素；与上一帧画出内容相同的帧不会重画，其 `FrameOutput::damaged` 为 0，宿主无需重新上传。
+
+`Offscreen::new` 使用系统字体。`Offscreen::with_fonts` 使用指定的字体，例如嵌入程序、各台机器一致的字体；浏览器没有自带字体，那里的目标要用它创建，需要保留透明度时再接 `transparent(true)`。之后要换字体，新建一个目标即可，界面状态保存在 `Context` 里。
 
 ## 12. 接下来
 

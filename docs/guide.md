@@ -210,7 +210,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Popups | `popover`, `hover_card`, `dropdown_menu`, `context_menu`, `menu_item`, `submenu`, `dialog`, `drawer`, `alert_dialog` |
 | Menu bar | `menu_bar`, `menu`, with `menu_item`, `submenu`, `menu_separator`, `menu_label` |
 | Groups | `card`, `collapsible`, `accordion`, `separator` |
-| Image, icon | `image`, `icon` |
+| Image, icon | `image`, `icon`; the `icon` of a button, menu item or other widget takes an `IconName` or a `&Bitmap` |
 | Custom drawing | `canvas`, `custom_area` |
 | Containers | `row`, `column`, `flow`, `grid`, `scroll`, `container`, `overlay`, `list` |
 
@@ -861,6 +861,11 @@ name.
 per-pixel alpha, for a host that composites the interface itself, such as a texture over a game
 scene. Its snapshot holds premultiplied pixels. A frame that paints what the last one did is not
 drawn again, and its `FrameOutput::damaged` is 0: the host has nothing new to upload.
+
+`Offscreen::new` draws with the platform's fonts. `Offscreen::with_fonts` takes others, such as
+the app's own embedded in the program, the same on every machine; a browser has no fonts of its
+own, so a target there is created this way, followed by `transparent(true)` to keep alpha. To
+change fonts later, create a new target; the interface's state stays in the `Context`.
 
 ## 12. Next steps
 

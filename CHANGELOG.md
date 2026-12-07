@@ -33,10 +33,12 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `unframed` on a text input drops its frame, background and padding, for a box of the app's own that frames it along with more, as a message composer's toolbar and status line. (#311)
 - A right click on a text input opens its edit menu, with cut, copy, paste and select all and their shortcuts, and on selectable text one with copy and select all; a context menu the app gives either replaces it. On Apple platforms, the click selects the word under it first, as there. (#311)
 - `highlight` on a text input paints a color behind ranges of its value, as the matches of a search, across wrapped lines. (#311)
+- `Offscreen::with_fonts` creates an offscreen target with fonts of its own, as a browser needs, which has none, and `Offscreen::transparent` keeps its alpha. (#314)
 
 ### Changed
 
 - **Breaking:** `Style::radius` is a `Corners` with a radius per corner, while `Style::rounded` and the `Frame` methods that take a radius still accept one `f32`. (#257)
+- **Breaking:** `icon` and `icon_end` of buttons, toggles, segmented controls, menus, text inputs, sidebar and tree items, badges, alerts, empty states and toasts take `impl Into<IconSource>` instead of `IconName`, so that a `Bitmap` loaded while the app runs works there too, keeping its aspect ratio in the icon's square. Calls with an `IconName` stay as they are; an argument typed by the parameter, as `.icon(value.into())`, now names its type: `.icon(IconName::from(value))`. (#314)
 - Scrollbars widen under the pointer, so that they are easier to grab. (#268)
 - A wheel notch's glide no longer brakes the moment it starts, so frames jump less. (#268)
 - Menus, popovers, hover cards, tooltips, selects and the other floating panels fade in as they open and out once closed, over the theme's `motion`, as dialogs do. (#276)
@@ -58,6 +60,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - A wheel notch no longer jumps half its way in its first frame, and notches in a run glide on without a jump at each. (#268)
 - On Windows, animations and scrolling draw in step with the desktop's composition instead of a timer, so frames are no longer skipped. (#268)
 - Translucent rounded borders no longer show darker dots or lighter gaps where the corners meet the sides. (#257)
+- A `Context` that goes on to another offscreen target, as a host does when its surface changes size, draws the theme's background there instead of white. (#314)
 
 ## [0.1.4] - 2026-12-06
 
