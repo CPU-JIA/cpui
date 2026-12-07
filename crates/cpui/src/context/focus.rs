@@ -65,14 +65,21 @@ impl Context {
     /// Returns whether Escape should close this popup: it is the topmost closable one, or none was
     /// laid out last pass. Also registers it as closable and claims Escape.
     pub(crate) fn escape_closes(&mut self, closer: Id) -> bool {
-        self.closers.push(closer);
+        self.closers.push((closer, None));
         self.claim_keys(crate::input::KeySet::of(&[Key::Escape]));
         self.input.keys.contains(&Key::Escape) && self.escape_target.is_none_or(|t| t == closer)
     }
 
     /// Registers `closer` as closable with Escape without closing it this pass.
     pub(crate) fn register_closer(&mut self, closer: Id) {
-        self.closers.push(closer);
+        self.closers.push((closer, None));
+        self.claim_keys(crate::input::KeySet::of(&[Key::Escape]));
+    }
+
+    /// Registers `closer`, laid out as `node` and passed through by the pointer, as closable with
+    /// Escape, which [`Self::is_top_closer`] then tells next pass.
+    pub(crate) fn register_closer_at(&mut self, closer: Id, node: u32) {
+        self.closers.push((closer, Some(node)));
         self.claim_keys(crate::input::KeySet::of(&[Key::Escape]));
     }
 
@@ -118,18 +125,27 @@ impl Context {
             layers[n] >= floor && seen.w > 0.0 && seen.h > 0.0 && self.link_shown(id, node)
         };
         let count = self.focusables.iter().filter(reachable).count();
-        if count == 0 {
+        // None reachable, or Tab passes over them all.
+        if (self.focusables.iter().filter(reachable)).all(|(id, _)| self.tab_skipped.contains(id)) {
             return;
         }
+        let at = |i: usize| self.focusables.iter().filter(reachable).nth(i).map(|&(id, _)| id);
         let current =
             (self.focusables.iter().filter(reachable)).position(|&(id, _)| Some(id) == self.focus);
-        let next = match (current, self.input.shift) {
-            (Some(i), false) => (i + 1) % count,
-            (Some(i), true) => (i + count - 1) % count,
+        // From a widget Tab passes over, as one focused by a click, on to its neighbor.
+        let step = |i: usize| match self.input.shift {
+            false => (i + 1) % count,
+            true => (i + count - 1) % count,
+        };
+        let mut next = match (current, self.input.shift) {
+            (Some(i), _) => step(i),
             (None, false) => 0,
             (None, true) => count - 1,
         };
-        let id = self.focusables.iter().filter(reachable).nth(next).map(|&(id, _)| id);
+        while at(next).is_some_and(|id| self.tab_skipped.contains(&id)) {
+            next = step(next);
+        }
+        let id = at(next);
         self.focus = id;
         (self.focus_visible, self.tabbed, self.reveal_focus) = (true, id, true);
     }

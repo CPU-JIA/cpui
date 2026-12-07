@@ -26,6 +26,9 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Ui::hide_window`, `AppControl::hide_window` and `AppControl::show_window` hide and show a window without closing it, keeping its state, and `Options::visible(false)` opens one hidden, as for an app in the tray; windows over it hide with it. (#303)
 - `Ui::request_close` and `AppControl::request_close` close a window as the system's close button does, asking `App::close_requested` first, for the close button of a title bar of the app's own. (#303)
 - `Options::centered` opens a window in the middle of the main screen's work area, or of its parent. (#303)
+- On Windows, Alt + Space shows the window menu in every window, a right click on the empty space of a title bar of the app's own shows it too, and `Ui::show_window_menu` shows it from an app icon. (#310)
+- `maximize_button` marks the maximize button of a title bar of the app's own, which Windows 11 then shows Snap Layouts on. (#310)
+- `tab_stop(false)` leaves a widget out of the Tab order, such as a window button of a title bar of the app's own, while a press or `Ui::focus` still focuses it. (#310)
 
 ### Changed
 
@@ -34,6 +37,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - A wheel notch's glide no longer brakes the moment it starts, so frames jump less. (#268)
 - Menus, popovers, hover cards, tooltips, selects and the other floating panels fade in as they open and out once closed, over the theme's `motion`, as dialogs do. (#276)
 - A hover card opens after the pointer rests on its trigger for 500 ms instead of 700 ms. (#276)
+- Tooltips show while their widget has the keyboard focus, not only under the pointer, and Escape closes them, before the dialog they are in. (#310)
 
 ### Deprecated
 
@@ -42,6 +46,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Fixed
 
 - A window moved in its first frame opens there instead of showing first where the system put it. (#303)
+- A focus ring the window's edge would cut, as around a window button in its corner, shows inside the widget instead. (#310)
 - In a window without decorations, buttons in a title bar of the app's own take presses on the window's edges, so that the close button is pressed in its corner instead of resizing the window; `Context::title_bar_widget_at` tells a host of its own where. (#303)
 - On Windows and X11, `Ui::window_position`, `Ui::set_window_position` and `Options::position` count screens of different scales side by side, so a window goes where it was or where asked on any of them. (#271)
 - Multiline text inputs scroll by wheel, touch and their scrollbar, not only to follow the caret. (#269)

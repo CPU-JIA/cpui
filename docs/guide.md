@@ -386,7 +386,8 @@ keeps it open; resting on one for a moment gives way to that row.
 
 Popups are drawn in overlays above the rest of the interface, so their containers do not clip
 them. `ui.is_dialog_open(key)` reports whether a dialog is open. A tooltip is a setting available
-on every widget: `.tooltip("…")`.
+on every widget: `.tooltip("…")`. It shows while the pointer rests on the widget or the keyboard
+focus is on it, and Escape closes it.
 
 A toast is a message shown at an edge of the window. Call `ui.toast` once when an event occurs;
 the framework keeps the message visible for a few seconds. A toast can carry a button that
@@ -526,7 +527,10 @@ are drawn.
   `ui.minimize_window()`, `ui.set_window_maximized(…)` and `ui.request_close()`, which asks
   `App::close_requested` as the system's close button does; `ui.window_maximized()` tells the
   maximize button to show itself as restore, and `ui.window_focused()` whether the window is
-  active, for a bar that dims as the system's does.
+  active, for a bar that dims as the system's does. On Windows, a right click on the bar's empty
+  space and Alt + Space show the window menu, and `ui.show_window_menu(x, y)` shows it from an
+  app icon in the bar. Mark the maximize button with `.maximize_button()`, and Windows 11 shows
+  Snap Layouts while the pointer rests on it.
 - `Options::transparent(true)` makes the window show what is behind it wherever the interface
   draws nothing, as around a rounded overlay. The window has no background of its own, so give
   the parts that need one a background, such as `.bg_surface()`. Like an opaque one, it redraws
@@ -586,6 +590,8 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
 - `ui.back_pressed()` and `ui.forward_pressed()` report the Back and Forward buttons of a mouse or
   a keyboard, for moving through a history.
 - `ui.focus(&response)` moves keyboard focus to a widget, such as a search box on Command + F.
+  `.tab_stop(false)` leaves a widget out of the Tab order, such as a window button of a title bar
+  of the app's own: a press or `ui.focus` still focuses it, and Tab goes on from it.
   `ui.copy_text(text)` writes text to the system clipboard, and `ui.clipboard_text()` reads it.
   Read it when the user asks, such as from a Paste button, not every frame. `ui.clipboard_image()`
   reads an image, such as a screenshot, as PNG with its size, and `ui.copy_image(image)` writes

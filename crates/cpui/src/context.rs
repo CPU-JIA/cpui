@@ -247,6 +247,9 @@ pub struct FrameOutput {
     pub attention: Option<Option<Attention>>,
     /// New application badge, sent only when it changes; `Some(None)` removes it.
     pub badge: Option<Option<String>>,
+    /// Show the window menu here, in logical pixels in the window (Windows): restore, move, size,
+    /// minimize, maximize and close.
+    pub window_menu: Option<(f32, f32)>,
     /// Move the window with the pointer, which is held down, until it is released.
     pub drag_window: bool,
     /// Do what a double click on the title bar does: zoom, minimize or nothing on macOS, as set in
@@ -342,8 +345,9 @@ pub struct Context {
     pub(crate) top_layer: u16,
     /// The layer each layer was declared in (the base maps to itself).
     layer_parents: Vec<u16>,
-    /// Open popups closable with Escape (panel or dialog backdrop), this pass.
-    closers: Vec<Id>,
+    /// Open popups closable with Escape (panel or dialog backdrop), this pass, with the node of
+    /// one the pointer passes through, which is not hit.
+    closers: Vec<(Id, Option<u32>)>,
     /// Topmost closable popup of the previous pass, the only one that gets Escape.
     escape_target: Option<Id>,
     /// Since when the pointer has hovered the current widget.
@@ -356,6 +360,9 @@ pub struct Context {
     /// Whether the hovered widget was pressed: its tooltip stays hidden until the pointer
     /// leaves it, so that it does not cover the popup the press opened.
     pub(crate) tooltip_pressed: bool,
+    /// The widget whose tooltip Escape or activating it closed: hidden until both the pointer and
+    /// the keyboard focus leave it.
+    pub(crate) tooltip_hidden: Option<Id>,
     /// Earliest timed redraw.
     pub(crate) wake: Option<Instant>,
     /// Widgets with an open menu or panel, and the frame last seen.
@@ -423,6 +430,7 @@ pub struct Context {
     pub(crate) attention: Option<Option<Attention>>,
     pub(crate) badge: Shown,
     pub(crate) drag_window: bool,
+    pub(crate) window_menu: Option<(f32, f32)>,
     pub(crate) title_bar_double_click: bool,
     pub(crate) file_dialog: Option<(Id, FileDialog)>,
     pub(crate) window: Window,
@@ -460,6 +468,8 @@ pub struct Context {
     /// Widgets in a title bar, such as its window buttons, which keep the pointer over the edges
     /// that resize a window without decorations.
     pub(crate) title_bar_widgets: IdSet<Id>,
+    /// The widget marked as the window's maximize button, this frame.
+    pub(crate) maximize_button: Option<Id>,
     /// Scroll areas: the id of each state, its node, and whether it scrolls across. An area that
     /// scrolls both ways has a state for each.
     pub(crate) scrollers: Vec<(Id, u32, bool)>,
@@ -549,6 +559,8 @@ pub struct Context {
     /// Widget just focused with Tab; an input selects all.
     pub(crate) tabbed: Option<Id>,
     pub(crate) focusables: Vec<(Id, u32)>,
+    /// Those of them that Tab passes over, focused only by the pointer or the app.
+    pub(crate) tab_skipped: IdSet<Id>,
     /// Modal backdrop node. Focus stays in its layer and above.
     pub(crate) modal: Option<u32>,
     /// See [`Context::accessibility`].
@@ -674,6 +686,7 @@ impl Context {
             #[cfg(feature = "i18n")]
             translations_seen: 0,
             tooltip_pressed: false,
+            tooltip_hidden: None,
             tooltip_at: None,
             wake: None,
             popups: IdMap::default(),
@@ -716,6 +729,7 @@ impl Context {
             attention: None,
             badge: Shown::default(),
             drag_window: false,
+            window_menu: None,
             title_bar_double_click: false,
             file_dialog: None,
             window: Window::MAIN,
@@ -739,6 +753,7 @@ impl Context {
             last_tree_lines: Vec::new(),
             grabbers: Vec::new(),
             title_bar_widgets: IdSet::default(),
+            maximize_button: None,
             scrollers: Vec::new(),
             snaps: Vec::new(),
             scroll_nodes: Vec::new(),
@@ -787,6 +802,7 @@ impl Context {
             focus_visible: false,
             tabbed: None,
             focusables: Vec::new(),
+            tab_skipped: IdSet::default(),
             modal: None,
             access: Vec::new(),
             scale: 1.0,
@@ -986,6 +1002,7 @@ impl Context {
             attention: self.attention.take(),
             badge: self.badge.take_change(),
             drag_window: std::mem::take(&mut self.drag_window),
+            window_menu: self.window_menu.take(),
             title_bar_double_click: std::mem::take(&mut self.title_bar_double_click),
             quit: std::mem::take(&mut self.quit),
             file_dialog: self.file_dialog.take(),
@@ -1187,6 +1204,7 @@ impl Context {
         self.tree_lines.clear();
         self.grabbers.clear();
         self.title_bar_widgets.clear();
+        self.maximize_button = None;
         self.pinchers.clear();
         self.scrollers.clear();
         self.snaps.clear();
@@ -1198,6 +1216,7 @@ impl Context {
         self.links.clear();
         self.input_lines.clear();
         self.focusables.clear();
+        self.tab_skipped.clear();
         self.modal_before = self.modal.is_some();
         self.modal = None;
         self.access.clear();
@@ -1368,7 +1387,10 @@ impl Context {
         self.drop_focus_from_cut_links();
         let layer_of = |id: Id| (self.hits.iter()).find(|h| h.0 == id).map(|h| h.2);
         self.escape_target = (self.closers.iter().copied())
-            .filter_map(|id| Some((layer_of(id)?, id)))
+            .filter_map(|(id, node)| {
+                let layer = node.map(|node| self.layers[node as usize]).or_else(|| layer_of(id));
+                Some((layer?, id))
+            })
             .max_by_key(|&(layer, _)| layer)
             .map(|(_, id)| id);
         self.scroll_hits.clear();

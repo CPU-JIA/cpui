@@ -362,6 +362,10 @@ pub struct Element<'u, 'a, W: Widget> {
     pub(crate) ui: &'u mut Ui<'a>,
     widget: Option<W>,
     disabled: bool,
+    /// Tab passes over it.
+    skip_tab: bool,
+    /// The window's maximize button.
+    maximize: bool,
     /// A range of `strings`.
     pub(super) tooltip: Option<Range<u32>>,
     /// The shortcut shown after the tooltip.
@@ -418,6 +422,8 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
             ui,
             widget: Some(widget),
             disabled: false,
+            skip_tab: false,
+            maximize: false,
             tooltip: None,
             tooltip_key: None,
             label: None,
@@ -500,7 +506,52 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
         self
     }
 
-    /// Shows `text` in a tooltip when the pointer rests on the widget.
+    /// Sets whether Tab stops at the widget (`true` by default). One it passes over still takes
+    /// focus when pressed or [focused by the app](Ui::focus), and Tab goes on from it to its
+    /// neighbors. For the window buttons of a title bar of the app's own, which keyboard users
+    /// reach through the window's shortcuts instead.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::IconName;
+    /// # cpui::doctest::show(move |ui| {
+    /// let close = ui.button("Close").icon(IconName::Close).icon_only().tooltip("Close");
+    /// if close.tab_stop(false).clicked() {
+    ///     ui.request_close();
+    /// }
+    /// # });
+    /// ```
+    pub fn tab_stop(mut self, tab_stop: bool) -> Self {
+        self.skip_tab = !tab_stop;
+        self
+    }
+
+    /// Marks the widget as the window's maximize button, in a title bar of the app's own: on
+    /// Windows 11, the pointer resting on it opens Snap Layouts, as on the system's button. It
+    /// still takes its clicks, so maximize or restore the window when it is clicked. Ignored
+    /// elsewhere.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::IconName;
+    /// # cpui::doctest::show(move |ui| {
+    /// let maximized = ui.window_maximized();
+    /// let maximize = ui.button("Maximize").icon(IconName::WindowMaximize).icon_only();
+    /// if maximize.tooltip("Maximize").maximize_button().clicked() {
+    ///     ui.set_window_maximized(!maximized);
+    /// }
+    /// # });
+    /// ```
+    pub fn maximize_button(mut self) -> Self {
+        self.maximize = true;
+        self
+    }
+
+    /// Shows `text` in a tooltip when the pointer rests on the widget, or while it has the
+    /// keyboard focus. Escape closes it, before an open dialog, and so does activating the widget,
+    /// until both the pointer and the focus have left it.
     ///
     /// # Examples
     ///
@@ -974,6 +1025,7 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
         self.ui.tooltip_pending |= self.tooltip.is_some();
         let described = self.ui.ctx.access.len();
         let first = self.ui.ctx.tree.nodes.len();
+        let focusables = self.ui.ctx.focusables.len();
         let response = if self.scoped {
             let id = self.ui.next_id(Kind::Widget);
             self.ui.nested(id, |ui| widget.show(ui))
@@ -981,6 +1033,11 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
             widget.show(self.ui)
         };
         (self.ui.disabled, self.ui.tooltip_pending) = outer;
+        if self.skip_tab {
+            let ctx = &mut *self.ui.ctx;
+            let skipped = ctx.focusables[focusables..].iter().map(|&(id, _)| id);
+            ctx.tab_skipped.extend(skipped);
+        }
         // The first node is the widget's box in the container, so layout settings go there.
         if let Some(node) = self.ui.ctx.tree.nodes.get_mut(first) {
             if self.align_self.is_some() {
@@ -1007,6 +1064,9 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
             if self.inset != Inset::default() {
                 node.style.inset = self.inset;
             }
+        }
+        if self.maximize {
+            self.ui.ctx.maximize_button = Some(response.id);
         }
         self.describe(response.id, described, first);
         if let Some(text) = self.tooltip.take() {

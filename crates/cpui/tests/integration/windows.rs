@@ -225,6 +225,18 @@ fn a_double_click_on_the_empty_title_bar_is_the_title_bars() {
 }
 
 #[test]
+fn a_right_click_on_the_empty_title_bar_shows_the_window_menu() {
+    let mut d = bar(false);
+    let right_click = |d: &mut Driver<Bar>, at: (f32, f32)| {
+        (d.ctx.input.pointer, d.ctx.input.secondary) = (Some(at), true);
+        d.frame().window_menu
+    };
+    assert_eq!(right_click(&mut d, EMPTY), Some(EMPTY));
+    let button = rect_center(d.app.button);
+    assert_eq!(right_click(&mut d, button), None, "not over its buttons");
+}
+
+#[test]
 fn a_disabled_title_bar_leaves_the_window_alone() {
     let mut d = bar(true);
     assert!(!double_click(&mut d, EMPTY, Instant::now()).title_bar_double_click);
@@ -244,7 +256,8 @@ fn title_bar_buttons_control_the_window_and_follow_its_state() {
                 ui.minimize_window();
             }
             let maximized = ui.window_maximized();
-            if ui.button(if maximized { "Restore" } else { "Maximize" }).clicked() {
+            let maximize = ui.button(if maximized { "Restore" } else { "Maximize" });
+            if maximize.maximize_button().clicked() {
                 ui.set_window_maximized(!maximized);
             }
         }
@@ -256,6 +269,9 @@ fn title_bar_buttons_control_the_window_and_follow_its_state() {
         let output = d.click_at(center(&d.node(Role::Button, label)));
         (output.minimize_window, output.window_maximized)
     };
+    let button = d.node(Role::Button, "Maximize").bounds().unwrap();
+    let snap = d.ctx.maximize_button().expect("where Windows offers Snap Layouts");
+    assert_eq!((snap.x, snap.y), (button.x0 as f32, button.y0 as f32));
     assert_eq!(click(&mut d, "Maximize"), (false, Some(true)));
     d.ctx.set_window_maximized(true);
     d.frame();
