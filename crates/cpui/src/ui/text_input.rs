@@ -3,10 +3,10 @@
 use std::fmt::Display;
 use std::ops::Range;
 
-use cpui_render::{Font, Rect};
+use cpui_render::{Color, Font, Rect};
 
 use super::scroll::Scrollbar;
-use super::{Element, IconName, Kind, Response, Size, Ui, Widget};
+use super::{Element, IconName, Kind, Response, Size, TextMenu, Ui, Widget};
 use crate::context::ImeTarget;
 use crate::edit::{Cursor, Join};
 use crate::element::Content;
@@ -36,8 +36,10 @@ pub struct TextInput<'v> {
     width: Sizing,
     rows: Option<u32>,
     autofocus: bool,
-    /// No frame or padding: the editable part of a combobox, which draws the frame.
+    /// The editable part of a combobox, which draws the frame: described as the combobox.
     bare: bool,
+    /// No frame or padding, which the application draws around the input.
+    unframed: bool,
     password: bool,
     revealable: bool,
     read_only: bool,
@@ -48,6 +50,8 @@ pub struct TextInput<'v> {
     size: Size,
     /// The narrowest the text may be, in logical pixels; see [`Element::min_text_width`].
     min_text: f32,
+    /// In `Context::input_highlights`.
+    highlights: Range<u32>,
 }
 
 /// A text input's caret and selection, read with [`Ui::text_selection`].
@@ -181,7 +185,9 @@ impl<'a> Ui<'a> {
     ///
     /// It fills the width by default and takes focus on click, then typing, IME input and editing
     /// keys. Enter in a single line sets [`submitted`](Element::submitted). Its edits can be undone
-    /// while it is shown, until the application changes `value` itself.
+    /// while it is shown, until the application changes `value` itself. A right click opens its
+    /// edit menu, with cut, copy, paste and select all, unless the app gives it a
+    /// [context menu](Ui::context_menu) of its own.
     ///
     /// # Examples
     ///
@@ -201,6 +207,7 @@ impl<'a> Ui<'a> {
             rows: None,
             autofocus: false,
             bare: false,
+            unframed: false,
             password: false,
             revealable: false,
             read_only: false,
@@ -208,6 +215,10 @@ impl<'a> Ui<'a> {
             icon: None,
             icon_end: None,
             clearable: false,
+            highlights: {
+                let at = self.ctx.input_highlights.len() as u32;
+                at..at
+            },
             size: Size::Medium,
             min_text: 0.0,
         };
@@ -338,7 +349,29 @@ impl Element<'_, '_, TextInput<'_>> {
     /// Drops the frame and the padding, for a widget that draws them around the input, and
     /// describes the input as a combobox.
     pub(super) fn bare(self) -> Self {
-        self.with(|i| i.bare = true)
+        self.with(|i| (i.bare, i.unframed) = (true, true))
+    }
+
+    /// Drops the frame, background and padding, for a box of the app's own that draws them
+    /// around the input along with more, as a message composer's toolbar and status line. The
+    /// input keeps its behavior and icons; give the box the focus ring with
+    /// [`focus_within`](crate::Container::focus_within).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut message = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// let t = ui.theme();
+    /// let composer = ui.column().w(360).p(8).gap(8).bordered().rounded_md();
+    /// composer.focus_within(|s| s.ring(3, t.ring)).children(|ui| {
+    ///     ui.textarea(&mut message).placeholder("Message").multiline(3).w_fill().unframed();
+    ///     ui.text(format_args!("{} characters", message.chars().count())).text_sm().muted();
+    /// });
+    /// # });
+    /// ```
+    pub fn unframed(self) -> Self {
+        self.with(|i| i.unframed = true)
     }
 
     /// Draws every character as a dot.
@@ -449,6 +482,30 @@ impl Element<'_, '_, TextInput<'_>> {
     pub fn clearable(self) -> Self {
         self.with(|i| i.clearable = true)
     }
+
+    /// Paints `color` behind the bytes `range` of the value, as the matches of a search; call it
+    /// once for each range. It stays where the bytes are this frame, so give it again from the
+    /// value as it changes. [`Ui::select_text`] scrolls one into view. A password shows none.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut notes = String::from("Pack the tent, then the tent poles.");
+    /// # cpui::doctest::show(move |ui| {
+    /// let found = ui.theme().warning.alpha(0.3);
+    /// let matches: Vec<_> = notes.match_indices("tent").map(|(at, s)| at..at + s.len()).collect();
+    /// let mut input = ui.textarea(&mut notes);
+    /// for range in matches {
+    ///     input = input.highlight(range, found);
+    /// }
+    /// # });
+    /// ```
+    pub fn highlight(self, range: Range<usize>, color: Color) -> Self {
+        let highlights = &mut self.ui.ctx.input_highlights;
+        highlights.push((range.start as u32..range.end as u32, color));
+        let end = highlights.len() as u32;
+        self.with(|i| i.highlights.end = end)
+    }
 }
 
 impl Widget for TextInput<'_> {
@@ -460,6 +517,7 @@ impl Widget for TextInput<'_> {
             rows,
             autofocus,
             bare,
+            unframed,
             password,
             revealable,
             read_only,
@@ -469,6 +527,7 @@ impl Widget for TextInput<'_> {
             clearable,
             size: control,
             min_text,
+            highlights,
         } = self;
         let rows = if password { None } else { rows };
         let id = ui.next_id(Kind::Input);
@@ -484,7 +543,7 @@ impl Widget for TextInput<'_> {
             control.padding(&theme) * 10.0 / 14.0,
             ((control.height(&theme) - line) / 2.0).max(2.0),
         );
-        let pad = if bare { (0.0, 0.0) } else { pad };
+        let pad = if unframed { (0.0, 0.0) } else { pad };
         let multiline = rows.is_some();
         // Icons or a clear button move the border to the outer row and drop the side padding.
         let revealable = password && revealable;
@@ -597,6 +656,9 @@ impl Widget for TextInput<'_> {
         if let Some(at) = ctx.input.pointer.map(to_text).filter(|_| !disabled) {
             editor.pointer(ctx, id, at);
         }
+        if let Some(at) = ctx.input.pointer.map(to_text).filter(|_| response.secondary_clicked) {
+            editor.secondary(ctx, id, at);
+        }
         if !disabled {
             ctx.editables.push(id);
         }
@@ -607,7 +669,10 @@ impl Widget for TextInput<'_> {
         }
         let focused = ctx.focus == Some(id) && !disabled;
         if focused && ctx.touch.owner == Some(id) {
-            editor.touch(ctx, to_text, &mut response);
+            editor.touch(ctx, to_text);
+        }
+        if let Some((_, command)) = ctx.edit_command.take_if(|(target, _)| *target == id) {
+            editor.command(ctx, command, &mut response);
         }
         if focused {
             ctx.claim_keys(KeySet::EDITING);
@@ -618,6 +683,10 @@ impl Widget for TextInput<'_> {
         }
         if focused {
             editor.keys(ctx, &mut response);
+        }
+        if ctx.secondary == Some(id) || ctx.text_menu.is_some_and(|m| m.target == id) {
+            let commands = editor.commands();
+            ctx.text_menu = Some(TextMenu::input(id, commands, ctx.theme));
         }
 
         let caret_point = editor.caret_point();
@@ -676,14 +745,16 @@ impl Widget for TextInput<'_> {
             false => 0.0,
         };
         let framed = |base: Style| {
-            base.w(width)
-                .min_w(min_width)
-                .h(height + 2.0 * pad.1)
-                .px(pad.0)
-                .rounded(theme.radius)
-                .bg(theme.surface)
-                .field_frame(&theme, (hover, ring, ring), invalid)
-                .dimmed(&theme, disabled)
+            let base = base.w(width).min_w(min_width).h(height + 2.0 * pad.1).px(pad.0);
+            let base = match unframed {
+                true => base,
+                false => (base.rounded(theme.radius).bg(theme.surface)).field_frame(
+                    &theme,
+                    (hover, ring, ring),
+                    invalid,
+                ),
+            };
+            base.dimmed(&theme, disabled)
         };
         let style = if bare {
             Style::default().w(width).h(height)
@@ -695,7 +766,7 @@ impl Widget for TextInput<'_> {
         // Before the lines go back to the context with the element.
         let extent = editor.extent();
         let (element, text, placeholder_shown, caret) =
-            editor.element(ui, placeholder, focused, caret_point, scroll);
+            editor.element(ui, (placeholder, highlights), focused, caret_point, scroll);
         let filled = !editor.value.is_empty();
         let muted = theme.muted_foreground;
         let glyph = size + 2.0;

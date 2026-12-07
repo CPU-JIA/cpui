@@ -10,6 +10,8 @@ mod snap;
 mod text;
 pub(crate) mod touch;
 
+pub(crate) use text::EditCommand;
+
 pub(crate) use settings::zoom_within;
 
 use crate::platform::Instant;
@@ -458,6 +460,12 @@ pub struct Context {
     pub(crate) editables: Vec<Id>,
     /// Touch selection handles and edit menu.
     pub(crate) touch: touch::TouchSelection,
+    /// A command of an edit menu, this frame, and the text input or selectable text it is for.
+    pub(crate) edit_command: Option<(Id, text::EditCommand)>,
+    /// The edit menu a right click opened on a text input or selectable text.
+    pub(crate) text_menu: Option<crate::ui::TextMenu>,
+    /// Widgets the app gives a context menu of its own, this pass.
+    pub(crate) context_menu_targets: IdSet<Id>,
     /// In declaration order.
     pub(crate) menu_items: Vec<(Id, u32)>,
     /// Tree rows in display order. Arrow keys use the previous pass's.
@@ -534,6 +542,8 @@ pub struct Context {
     pub(crate) edits: IdMap<Id, (String, u64)>,
     /// Byte ranges of input lines in `strings`, see `Content::Input`.
     pub(crate) input_lines: Vec<(u32, u32)>,
+    /// Byte ranges of inputs' values highlighted in a color, see `Content::Input`.
+    pub(crate) input_highlights: Vec<(std::ops::Range<u32>, Color)>,
     /// Scratch: byte ranges of lines in an input's text.
     pub(crate) scratch_lines: Vec<(usize, usize)>,
 
@@ -747,6 +757,9 @@ impl Context {
             selectables: Vec::new(),
             text_selection: None,
             editables: Vec::new(),
+            edit_command: None,
+            text_menu: None,
+            context_menu_targets: IdSet::default(),
             touch: touch::TouchSelection::default(),
             menu_items: Vec::new(),
             tree_lines: Vec::new(),
@@ -787,6 +800,7 @@ impl Context {
             labels: labels::Labels::default(),
             edits: IdMap::default(),
             input_lines: Vec::new(),
+            input_highlights: Vec::new(),
             scratch_lines: Vec::new(),
             hot: None,
             hot_decoration: None,
@@ -1215,8 +1229,10 @@ impl Context {
         self.runs.clear();
         self.links.clear();
         self.input_lines.clear();
+        self.input_highlights.clear();
         self.focusables.clear();
         self.tab_skipped.clear();
+        self.context_menu_targets.clear();
         self.modal_before = self.modal.is_some();
         self.modal = None;
         self.access.clear();
@@ -1232,6 +1248,7 @@ impl Context {
         app.ui(&mut Ui::new(self, renderer));
         Ui::new(self, renderer).toasts();
         Ui::new(self, renderer).touch_selection();
+        Ui::new(self, renderer).text_menu();
         if self.input.pressed && !self.focus_claimed {
             self.focus = None;
         }
