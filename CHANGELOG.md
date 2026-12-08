@@ -62,6 +62,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- A partial redraw skips custom painting in areas it does not touch. (#344)
 - A window moved in its first frame opens there instead of showing first where the system put it. (#303)
 - A focus ring the window's edge would cut, as around a window button in its corner, shows inside the widget instead. (#310)
 - In a window without decorations, buttons in a title bar of the app's own take presses on the window's edges, so that the close button is pressed in its corner instead of resizing the window; `Context::title_bar_widget_at` tells a host of its own where. (#303)
