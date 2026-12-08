@@ -361,7 +361,10 @@ lets each be as tall as its content, with `h` for those not measured yet. Where 
 removed above the view, `row_key` names each row, so that the rows in view stay where they are.
 Scroll offsets of a list with estimated heights are approximate until its rows have been seen, so
 keep a place in one with `ui.top_row(&list)` and go back with `ui.set_top_row`. For data with a
-header, use `ui.table`; its body also builds only the visible rows. A scroll area or list inside
+header, use `ui.table`; its body also builds only the visible rows. Columns wider than the table
+scroll across, the header with the rows, and Left and Right scroll them while the table has the
+keyboard; a column that fills keeps at least 40 logical pixels. In a scroll area that itself
+scrolls across, the table is as wide as its columns and the area scrolls. A scroll area or list inside
 another scrolls first: a gesture that reaches its edge stops there, and the next one moves the outer area. Scrolling inside a popup or dialog never
 moves the page under it. A mouse wheel scrolls by lines, as tall as macOS's own scroll views make
 them and elsewhere lines of the theme's body text, as many for a notch as the system sets, and
@@ -373,10 +376,10 @@ yet. Both scroll just enough and take effect in the same frame. `ui.scroll_offse
 far a scroll area, list, table or text input is scrolled, and `ui.set_scroll_offset(&area, offset)`
 scrolls it there, for example to open it where the user left off. `ui.scroll_metrics(&area)` adds
 how much of the content shows and how long it is: its `progress()` keeps a preview as far through
-its content as the text beside it. For an area scrolling both ways they work down, and
+its content as the text beside it. For a table or an area scrolling both ways they work down, and
 `ui.scroll_offset_x`, `ui.set_scroll_offset_x` and `ui.scroll_metrics_x` across. A multiline text
 input scrolls as an area does, by wheel, touch and its scrollbar, and back to the caret when it
-moves.
+moves; with `no_wrap` it scrolls across too.
 
 A chat or a log reads from the newest line at the end. `.stick_to_end()` on a scroll area or a
 list keeps it at its end while it is there: lines added at the end stay in view, until the user
@@ -582,9 +585,39 @@ fn page(ui: &mut Ui<'_>, sidebar: &mut f32, section: &mut usize) {
 }
 ```
 
-`.vertical()` arranges the panes from top to bottom; `size` is then the height of the first
-pane. A split fills the space it is given, so place it in a container that has a size, or at the
-top level of the window.
+`.vertical()` arranges the panes from top to bottom; `size` is then a height. A split fills the
+space it is given, so place it in a container that has a size, or at the top level of the window.
+
+The pane with the size keeps it as the window changes, and the other takes what is gained or
+lost. `.size_second()` gives the size to the second pane, for an inspector on the right or a
+terminal below. `min` and `max` limit the sized pane; the other keeps at least `min`, or what
+`.min_rest(…)` says. Splits nest, for more panes:
+
+```rust
+use cpui::Ui;
+
+fn editor(ui: &mut Ui<'_>, sidebar: &mut f32, inspector: &mut f32) {
+    // The right side needs room for the document, the inspector and the 5 px divider between.
+    ui.resizable(sidebar)
+        .min(140)
+        .min_rest(485)
+        .first(|ui| {
+            ui.text("Files");
+        })
+        .second(|ui| {
+            ui.resizable(inspector)
+                .size_second()
+                .min(160)
+                .min_rest(320)
+                .first(|ui| {
+                    ui.text("Document");
+                })
+                .second(|ui| {
+                    ui.text("Inspector");
+                });
+        });
+}
+```
 
 ## 10. Troubleshooting
 
