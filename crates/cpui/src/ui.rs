@@ -609,6 +609,36 @@ impl<'a> Ui<'a> {
         self.ctx.request_widget_focus(response.id);
     }
 
+    /// Takes the keyboard focus from the widget that has it, for an app that reads the keys and
+    /// text itself with [`Self::input`], as for an editor drawn outside the widgets.
+    ///
+    /// A focus request still waiting for a modal dialog is dropped, and the input method closes.
+    /// The widget keeps its text, caret and selection. An open menu, or a select's list, keeps
+    /// the keyboard while one of its items has it.
+    ///
+    /// Widgets can still be focused: a press, `autofocus`, Tab, assistive technology or a closing
+    /// dialog does so, so call it every frame while the app has the keyboard.
+    ///
+    /// No input method composes without a focused widget. An editor that needs composition draws
+    /// on a [canvas](Self::canvas) that takes text, and is focused with [`Self::focus`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let (mut query, editing, mut document) = (String::new(), true, String::new());
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.text_input(&mut query).placeholder("Search");
+    /// // While the app's own editor has the keyboard.
+    /// if editing {
+    ///     ui.clear_focus();
+    ///     document.push_str(&ui.input().text);
+    /// }
+    /// # });
+    /// ```
+    pub fn clear_focus(&mut self) {
+        self.ctx.clear_focus();
+    }
+
     /// Scrolls the enclosing scroll areas just enough to show the widget of `response`, this or
     /// the previous frame's, without focusing it.
     ///

@@ -153,6 +153,72 @@ fn shortcuts_are_reported_to_the_ui() {
 }
 
 #[test]
+fn clear_focus_takes_the_keyboard_from_widgets_but_not_from_an_open_menu() {
+    use crate::common::Driver;
+    use cpui::accesskit::Role;
+
+    #[derive(Default)]
+    struct Editor {
+        query: String,
+        typed: String,
+        holds: bool,
+        focus: bool,
+        copied: bool,
+    }
+
+    impl App for Editor {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let input = ui.text_input(&mut self.query).response();
+            if std::mem::take(&mut self.focus) {
+                ui.focus(&input);
+            }
+            // Before the menu, and every frame, as an app that has the keyboard does.
+            if self.holds {
+                ui.clear_focus();
+                self.typed.push_str(&ui.input().text);
+            }
+            let more = ui.button("More").response();
+            ui.dropdown_menu(&more).children(|ui| {
+                self.copied |= ui.menu_item("Copy").clicked();
+            });
+            if ui.button("Settings").clicked() {
+                ui.open_dialog("settings");
+            }
+            ui.dialog("settings").title("Settings").children(|ui| {
+                if ui.button("Done").clicked() {
+                    ui.close_dialog("settings");
+                }
+            });
+        }
+    }
+
+    let mut d = Driver::new(Editor::default());
+    d.app.focus = true;
+    assert!(d.frame().ime);
+    d.app.holds = true;
+    assert!(!d.frame().ime, "the input method closes at once");
+    d.type_text("a");
+    assert_eq!((d.app.query.as_str(), d.app.typed.as_str()), ("", "a"));
+
+    d.click(Role::Button, "More");
+    d.key(Key::Down);
+    d.key(Key::Enter);
+    assert!(d.app.copied, "the menu is still used from the keyboard");
+
+    // A request that waits for the dialog to close is dropped with the focus.
+    d.app.holds = false;
+    d.click(Role::Button, "Settings");
+    (d.app.holds, d.app.focus) = (true, true);
+    d.frame();
+    d.app.holds = false;
+    d.click(Role::Button, "Done");
+    assert!(!d.frame().ime);
+
+    d.app.focus = true;
+    assert!(d.frame().ime, "the input can take the focus again");
+}
+
+#[test]
 fn tab_passes_over_a_widget_that_is_no_tab_stop() {
     use crate::common::Driver;
     use cpui::accesskit::Role;

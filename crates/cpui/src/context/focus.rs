@@ -42,6 +42,22 @@ impl Context {
         }
     }
 
+    /// Takes the keyboard focus from the widget that has it, except an item of an open menu or
+    /// select, whose arrows are claimed from the app either way.
+    pub(crate) fn clear_focus(&mut self) {
+        // A request waiting for a modal would take the focus back once the modal closes.
+        self.deferred_focus = None;
+        // The menu may be declared after this call: then the last pass knows its items.
+        let mut items = self.menu_items.iter().chain(&self.menu_items_before);
+        if self.focus.is_some_and(|focus| items.any(|&(id, _)| id == focus)) {
+            return;
+        }
+        // Built again, widgets declared before this show no focus, and no input method opens.
+        self.settle |= self.focus.take().is_some();
+        // A widget Tab just reached would still select its text.
+        self.tabbed = None;
+    }
+
     pub(super) fn apply_deferred_focus(&mut self) {
         let Some(id) = self.deferred_focus else {
             return;
