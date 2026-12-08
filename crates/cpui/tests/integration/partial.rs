@@ -10,6 +10,77 @@ use cpui::{
 };
 
 #[test]
+fn unrelated_damage_skips_custom_paint() {
+    #[derive(Default)]
+    struct Chart {
+        markers: bool,
+        revision: u64,
+        calls: usize,
+    }
+
+    impl App for Chart {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.container(Style::stack().fill()).children(|ui| {
+                ui.container(Style::column().absolute().left(10).top(10).size(90, 50)).children(
+                    |ui| {
+                        ui.custom_area(0, 90, 50).revision(self.revision);
+                    },
+                );
+                let color = Color::hex(if self.markers { 0xa44824 } else { 0x28538b });
+                for (x, y) in [(120, 15), (165, 55), (135, 115)] {
+                    let style = Style::default().absolute().left(x).top(y).size(9, 9).bg(color);
+                    ui.container(style).children(|_| {});
+                }
+            });
+        }
+
+        fn paint(&mut self, _: u32, frame: &mut Frame<'_>, rect: Rect) {
+            self.calls += 1;
+            frame.rect(
+                rect,
+                Color::hex(if self.revision == 0 {
+                    0x438af2
+                } else {
+                    0xb2603b
+                }),
+            );
+        }
+    }
+
+    for scale in [1.0, 1.25, 2.0] {
+        for transparent in [false, true] {
+            let target = || Offscreen::new(200.0, 140.0, scale).unwrap().transparent(transparent);
+            let mut partial = target();
+            let mut full = target();
+            let mut ctx = Context::new(Theme::light());
+            let mut reference = Context::new(Theme::light());
+            let mut app = Chart::default();
+            for (markers, revision, invalidate, expected) in [
+                (false, 0, false, 1),
+                (true, 0, false, 0),
+                (false, 1, false, 1),
+                (false, 1, true, 1),
+            ] {
+                app.markers = markers;
+                app.revision = revision;
+                app.calls = 0;
+                if invalidate {
+                    partial.invalidate();
+                }
+                ctx.frame(&mut partial, &mut app);
+                assert_eq!(
+                    app.calls, expected,
+                    "scale {scale}, transparent={transparent}"
+                );
+                full.invalidate();
+                reference.frame(&mut full, &mut app);
+                assert_eq!(partial.snapshot().pixels, full.snapshot().pixels);
+            }
+        }
+    }
+}
+
+#[test]
 fn rebuilding_a_bitmap_from_reused_pixels_repaints_it() {
     struct Picture {
         pixels: Arc<[u8]>,

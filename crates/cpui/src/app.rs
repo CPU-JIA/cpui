@@ -57,6 +57,8 @@ pub trait App: 'static {
     fn ui(&mut self, ui: &mut Ui<'_>);
 
     /// Paints an area declared with [`Ui::custom_area`].
+    ///
+    /// A partial redraw can call this once per damaged rectangle that intersects the area.
     fn paint(&mut self, tag: u32, frame: &mut Frame<'_>, rect: Rect) {
         let _ = (tag, frame, rect);
     }
