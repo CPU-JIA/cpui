@@ -37,6 +37,8 @@ pub struct Response {
     pub(crate) secondary_clicked: bool,
     pub(crate) middle_clicked: bool,
     pub(crate) focused: bool,
+    pub(crate) lost_focus: bool,
+    pub(crate) released: bool,
     /// Strength of the focus ring, 0 to 1: it fades in while focus is visible.
     pub(crate) ring: f32,
     pub(crate) changed: bool,
@@ -77,7 +79,7 @@ impl Response {
         self.last_rect
     }
 
-    /// The widget has keyboard focus.
+    /// The widget, or a part of it, as the input of a combobox, has keyboard focus.
     ///
     /// # Examples
     ///
@@ -126,6 +128,46 @@ impl Response {
     /// ```
     pub fn hovered(&self) -> bool {
         self.hovered
+    }
+
+    /// The keyboard has left the widget this frame, by Tab, a press elsewhere or the app: the
+    /// moment to check or keep what was typed. Moving between the parts of a built-in widget,
+    /// into its own popup, as the calendar of a date picker, or into its edit menu does not
+    /// count.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut name = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// let field = ui.text_input(&mut name).response();
+    /// if field.submitted() || field.lost_focus() {
+    ///     // Rename the file.
+    /// }
+    /// # });
+    /// ```
+    pub fn lost_focus(&self) -> bool {
+        self.lost_focus
+    }
+
+    /// A press on the widget has ended this frame, wherever the pointer was by then, or was
+    /// cancelled: the end of a drag, as of a [slider](crate::Ui::slider), whose
+    /// [`changed`](Self::changed) is true all the way.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut quality = 80.0;
+    /// # cpui::doctest::show(move |ui| {
+    /// let slider = ui.slider(&mut quality, 0.0..=100.0).response();
+    /// // Dragged, once let go; changed with the keyboard, at once.
+    /// if slider.released() || (slider.changed() && !slider.pressed()) {
+    ///     // Encode the image anew.
+    /// }
+    /// # });
+    /// ```
+    pub fn released(&self) -> bool {
+        self.released
     }
 
     /// The primary button is held after a press on the widget, or a finger rests on it without
@@ -372,6 +414,7 @@ pub struct Element<'u, 'a, W: Widget> {
     pub(super) tooltip_key: Option<Shortcut>,
     /// The accessible name, a range of `strings`.
     label: Option<Range<u32>>,
+    aria_description: Option<Range<u32>>,
     /// What assistive technology is told the widget is and holds, where set.
     role: Option<accesskit::Role>,
     value: Option<Range<u32>>,
@@ -427,6 +470,7 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
             tooltip: None,
             tooltip_key: None,
             label: None,
+            aria_description: None,
             role: None,
             value: None,
             range: None,
@@ -584,6 +628,23 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
     /// ```
     pub fn aria_label(mut self, text: impl Display) -> Self {
         self.label = Some(self.ui.push_text(text));
+        self
+    }
+
+    /// Tells assistive technology more about the widget than its name does, such as what a
+    /// setting changes, without drawing anything. It takes the place of the tooltip there, and
+    /// the error of a [field](Ui::field) takes its place.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut sync = true;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.switch(&mut sync, "Sync").aria_description("Keeps this folder up to date");
+    /// # });
+    /// ```
+    pub fn aria_description(mut self, text: impl Display) -> Self {
+        self.aria_description = Some(self.ui.push_text(text));
         self
     }
 
@@ -984,6 +1045,38 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
         self.response().hovered
     }
 
+    /// Places the widget and returns [`Response::lost_focus`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut port = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.text_input(&mut port).lost_focus() {
+    ///     // Check the port.
+    /// }
+    /// # });
+    /// ```
+    pub fn lost_focus(self) -> bool {
+        self.response().lost_focus
+    }
+
+    /// Places the widget and returns [`Response::released`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut volume = 0.5;
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.slider(&mut volume, 0.0..=1.0).released() {
+    ///     // Play a sample.
+    /// }
+    /// # });
+    /// ```
+    pub fn released(self) -> bool {
+        self.response().released
+    }
+
     /// Places the widget and returns whether its value changed this frame.
     ///
     /// # Examples
@@ -1026,13 +1119,19 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
         let described = self.ui.ctx.access.len();
         let first = self.ui.ctx.tree.nodes.len();
         let focusables = self.ui.ctx.focusables.len();
-        let response = if self.scoped {
+        let parts = self.ui.ctx.widgets.len();
+        let around = std::mem::take(&mut self.ui.ctx.composite);
+        let mut response = if self.scoped {
             let id = self.ui.next_id(Kind::Widget);
             self.ui.nested(id, |ui| widget.show(ui))
         } else {
             widget.show(self.ui)
         };
         (self.ui.disabled, self.ui.tooltip_pending) = outer;
+        if std::mem::replace(&mut self.ui.ctx.composite, around) {
+            let from = (parts, focusables);
+            self.ui.take_from_parts(&mut response, from, self.disabled);
+        }
         if self.skip_tab {
             let ctx = &mut *self.ui.ctx;
             let skipped = ctx.focusables[focusables..].iter().map(|&(id, _)| id);
@@ -1081,6 +1180,7 @@ impl<W: Widget> Element<'_, '_, W> {
     /// of this frame's. A widget without one, such as a canvas, gets one for its first node.
     fn describe(&mut self, id: Id, described: usize, first: usize) {
         let asked = self.label.is_some()
+            || self.aria_description.is_some()
             || self.role.is_some()
             || self.value.is_some()
             || self.range.is_some();
@@ -1088,7 +1188,7 @@ impl<W: Widget> Element<'_, '_, W> {
             return;
         }
         let ctx = &mut *self.ui.ctx;
-        let found = ctx.access[described..].iter().rposition(|a| a.id == id);
+        let found = ctx.access[described..].iter().rposition(|a| a.is_of(id));
         let at = match found {
             Some(at) => described + at,
             None if first < ctx.tree.nodes.len() => {
@@ -1106,6 +1206,9 @@ impl<W: Widget> Element<'_, '_, W> {
         }
         if let Some(label) = self.label.take() {
             access.label = label;
+        }
+        if let Some(description) = self.aria_description.take() {
+            access.description = description;
         }
         if let Some(value) = self.value.take() {
             access.value = value;
