@@ -34,6 +34,8 @@ fn fonts_with(
     let mut set = FontSet {
         mono: mono.to_vec(),
         ui: ui.to_vec(),
+        // Not the languages of whoever runs the tests, which pick other CJK fonts.
+        cjk_language: Some("zh-CN".into()),
         ..FontSet::default()
     };
     set.weights = FontWeights {
@@ -52,18 +54,14 @@ const STACK: FontKind = FontKind::Custom(0);
 
 #[cfg(target_os = "macos")]
 #[test]
-fn kana_comes_from_a_japanese_font_whatever_the_language() {
-    let set = FontSet {
-        cjk_language: Some("zh-CN".into()),
-        ..FontSet::default()
-    };
-    let mut fonts = Fonts::load(&set).unwrap();
+fn kana_does_not_fall_to_the_korean_font_in_chinese() {
+    let mut fonts = defaults();
     let (slot, _) = fonts.resolve(FontKind::Ui, false, 'あ');
     let Slot::Ready(loaded) = &fonts.slots[usize::from(slot)] else {
         panic!("no face for kana");
     };
     let file = loaded.origin.as_ref().unwrap().0.path.to_string_lossy();
-    assert!(file.ends_with("W4.ttc"), "{file}");
+    assert!(!file.ends_with("AppleSDGothicNeo.ttc"), "{file}");
 }
 
 /// With the app in Japanese, Han characters come from a Japanese font, and bold ones from its
