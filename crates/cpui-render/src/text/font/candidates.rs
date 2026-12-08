@@ -30,7 +30,7 @@ pub(super) struct Candidates {
 
 impl Candidates {
     /// Returns candidates per slot, with configured fonts before platform defaults. `language`
-    /// picks the glyph forms of Han characters; `None` follows the system (Linux only).
+    /// picks the glyph forms of Han characters where supported; `None` follows the system.
     pub(super) fn for_platform(
         mono: &[FontFile],
         ui: &[FontFile],
@@ -39,7 +39,7 @@ impl Candidates {
         let mut found = match Platform::CURRENT {
             Platform::Web => web::defaults(),
             Platform::Apple => apple::defaults(),
-            Platform::Windows => windows::defaults(),
+            Platform::Windows => windows::defaults(language),
             Platform::Android => android::defaults(),
             Platform::Unix => unix::defaults((!mono.is_empty(), !ui.is_empty()), language),
         };

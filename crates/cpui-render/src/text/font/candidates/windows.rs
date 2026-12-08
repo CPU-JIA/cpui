@@ -4,7 +4,7 @@ use super::{Candidates, Choices, Generics};
 use crate::text::font_path::{FontFile, windows_fonts};
 
 /// Returns the fonts of Windows.
-pub(super) fn defaults() -> Candidates {
+pub(super) fn defaults(language: Option<&str>) -> Candidates {
     let (mut mono, mut ui_paths): (Vec<FontFile>, Vec<FontFile>) = (Vec::new(), Vec::new());
     let fonts = windows_fonts();
     let system = |list: &[&str]| -> Vec<FontFile> {
@@ -12,6 +12,33 @@ pub(super) fn defaults() -> Candidates {
     };
     mono.extend(system(&["CascadiaMono.ttf", "consola.ttf"]));
     ui_paths.extend(system(&["segoeui.ttf"]));
+
+    #[cfg(windows)]
+    let preferred = language.is_none().then(|| sys_locale::get_locales().next()).flatten();
+    #[cfg(not(windows))]
+    let preferred: Option<String> = None;
+    let japanese = language
+        .or(preferred.as_deref())
+        .and_then(|tag| tag.split(['-', '_']).next())
+        .is_some_and(|tag| tag.eq_ignore_ascii_case("ja"));
+    let mut fallbacks = Vec::new();
+    if japanese {
+        fallbacks.push(Choices::files(system(&[
+            "YuGothR.ttc",
+            "meiryo.ttc",
+            "msgothic.ttc",
+        ])));
+    }
+    fallbacks.extend(
+        [
+            system(&["msyh.ttc", "simsun.ttc"]),
+            // Arabic and Hebrew still use Segoe UI when the interface font is replaced.
+            system(&["segoeui.ttf", "arial.ttf"]),
+            system(&["seguisym.ttf"]),
+            system(&["seguiemj.ttf"]),
+        ]
+        .map(Choices::files),
+    );
 
     Candidates {
         mono,
@@ -23,17 +50,8 @@ pub(super) fn defaults() -> Candidates {
         }],
         mono_rest: Vec::new(),
         ui_rest: Vec::new(),
-        fallbacks: vec![
-            system(&["msyh.ttc", "simsun.ttc"]),
-            // Arabic and Hebrew still use Segoe UI when the interface font is replaced.
-            system(&["segoeui.ttf", "arial.ttf"]),
-            system(&["seguisym.ttf"]),
-            system(&["seguiemj.ttf"]),
-        ]
-        .into_iter()
-        .map(Choices::files)
-        .collect(),
-        emoji: 3,
+        emoji: fallbacks.len() - 1,
+        fallbacks,
     }
 }
 

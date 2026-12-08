@@ -50,6 +50,36 @@ fn fonts_with(
 /// The stack of [`fonts_with`].
 const STACK: FontKind = FontKind::Custom(0);
 
+#[cfg(windows)]
+#[test]
+fn japanese_han_uses_an_installed_japanese_font_on_windows() {
+    let system = crate::text::font_path::windows_fonts();
+    let japanese = ["YuGothR.ttc", "meiryo.ttc", "msgothic.ttc"];
+    if !japanese.iter().any(|name| system.join(name).is_file()) {
+        return;
+    }
+
+    let set = FontSet {
+        cjk_language: Some("ja-JP".into()),
+        ..FontSet::default()
+    };
+    let mut fonts = Fonts::load(&set).unwrap();
+    for kind in [FontKind::Ui, FontKind::Mono] {
+        for c in ['直', '画', '骨'] {
+            let (slot, glyph) = fonts.resolve(kind, false, c);
+            let Slot::Ready(loaded) = &fonts.slots[usize::from(slot)] else {
+                panic!("the face for {c} is missing");
+            };
+            let file = &loaded.origin.as_ref().unwrap().0.path;
+            assert_ne!(glyph, 0, "{kind:?} {c}");
+            assert!(
+                japanese.iter().any(|name| file.ends_with(name)),
+                "{kind:?} {c}: {file:?}"
+            );
+        }
+    }
+}
+
 /// Loads the platform defaults.
 fn defaults() -> Fonts {
     fonts_with(&[], &[], &[], (400, 400, 400))

@@ -213,8 +213,8 @@ pub struct FontSet {
     /// The language that picks the glyph forms of Han characters, such as `zh-cn` or `ja`;
     /// `None` follows the system language.
     ///
-    /// Set the interface language so that its text and glyph forms agree. Only Linux picks fonts
-    /// by language; other platforms use fixed fonts.
+    /// Set the interface language so that its text and glyph forms agree. Linux picks fonts by
+    /// language. Windows prefers an installed Japanese fallback for Japanese.
     pub cjk_language: Option<String>,
 }
 
