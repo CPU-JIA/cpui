@@ -77,6 +77,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- Han characters take the forms of the app's or the user's language on Windows, macOS, iOS and Android, so Japanese, Korean and Traditional Chinese no longer show in Simplified Chinese fonts, nor Chinese in Japanese ones on Android. (#341)
+- macOS draws kana in a Japanese font instead of a Korean one when the language is neither. (#341)
 - The voicing marks of decomposed Japanese kana, as in some file names, are drawn instead of dropped from text without Latin letters. (#355)
 - Text no longer shifts when a letter joins its line, as Chinese did on macOS, and numbers and symbols everywhere. (#355)
 - The spacing in a scrolled text input, as between Chinese and English, no longer shifts while typing. (#354)
