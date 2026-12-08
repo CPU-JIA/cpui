@@ -106,10 +106,10 @@ impl<'a> Ui<'a> {
     /// when an area needs the full drawing API or has a lot of content. `tag` is passed back
     /// when painting to tell the areas apart.
     ///
-    /// It marks its bounds for redraw every frame by default. A [revision](Element::revision)
-    /// marks them when the revision or position changes. Painting runs when a frame redraws
-    /// any part of the area. Like a canvas, it can also take keyboard
-    /// focus, keys and text: an editor that needs the full drawing API takes its text here.
+    /// It is redrawn every frame by default. With a [revision](Element::revision) it is redrawn
+    /// only when the revision or its position changes, or something else redraws part of it. Like
+    /// a canvas, it can also take keyboard focus, keys and text: an editor that needs the full
+    /// drawing API takes its text here.
     ///
     /// # Examples
     ///
@@ -199,8 +199,8 @@ impl Element<'_, '_, CustomArea> {
         self
     }
 
-    /// The content revision. Set it when the area's drawing changes. It also paints again
-    /// whenever its visible bounds intersect a redraw.
+    /// The content revision: the area is redrawn only when it or the area's position changes, or
+    /// something else redraws part of it. Without one, it is redrawn every frame.
     ///
     /// # Examples
     ///

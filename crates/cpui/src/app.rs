@@ -58,7 +58,9 @@ pub trait App: 'static {
 
     /// Paints an area declared with [`Ui::custom_area`].
     ///
-    /// A partial redraw can call this once per damaged rectangle that intersects the area.
+    /// It runs only while some of the area is redrawn, which a change elsewhere in the window need
+    /// not cause, and may run more than once in a frame. So only draw here, the same each time, and
+    /// leave changes of state to [`ui`](Self::ui).
     fn paint(&mut self, tag: u32, frame: &mut Frame<'_>, rect: Rect) {
         let _ = (tag, frame, rect);
     }

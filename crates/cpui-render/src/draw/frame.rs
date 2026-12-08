@@ -205,7 +205,8 @@ impl Frame<'_> {
         result
     }
 
-    /// Runs the custom paint callback where its clip intersects the area being redrawn.
+    /// Runs `paint` with drawing limited to `clip`, only if that reaches what is being redrawn: a
+    /// partial redraw draws each changed part in turn. For the custom areas of `cpui`.
     #[doc(hidden)]
     pub fn within_damage(&mut self, clip: Rect, paint: impl FnOnce(&mut Self)) {
         self.within(clip, |frame| {
