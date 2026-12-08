@@ -1,10 +1,10 @@
 //! Windows: the fonts it ships, by file name in its font directory.
 
-use super::{Candidates, Choices, Generics};
+use super::{Candidates, Choices, Generics, Han};
 use crate::text::font_path::{FontFile, windows_fonts};
 
 /// Returns the fonts of Windows.
-pub(super) fn defaults(language: Option<&str>) -> Candidates {
+pub(super) fn defaults(han: Han) -> Candidates {
     let (mut mono, mut ui_paths): (Vec<FontFile>, Vec<FontFile>) = (Vec::new(), Vec::new());
     let fonts = windows_fonts();
     let system = |list: &[&str]| -> Vec<FontFile> {
@@ -13,34 +13,7 @@ pub(super) fn defaults(language: Option<&str>) -> Candidates {
     mono.extend(system(&["CascadiaMono.ttf", "consola.ttf"]));
     ui_paths.extend(system(&["segoeui.ttf"]));
 
-    #[cfg(windows)]
-    let preferred = language.is_none().then(|| sys_locale::get_locales().next()).flatten();
-    #[cfg(not(windows))]
-    let preferred: Option<String> = None;
-    let japanese = language
-        .or(preferred.as_deref())
-        .and_then(|tag| tag.split(['-', '_']).next())
-        .is_some_and(|tag| tag.eq_ignore_ascii_case("ja"));
-    let mut fallbacks = Vec::new();
-    if japanese {
-        fallbacks.push(Choices::files(system(&[
-            "YuGothR.ttc",
-            "meiryo.ttc",
-            "msgothic.ttc",
-        ])));
-    }
-    fallbacks.extend(
-        [
-            system(&["msyh.ttc", "simsun.ttc"]),
-            // Arabic and Hebrew still use Segoe UI when the interface font is replaced.
-            system(&["segoeui.ttf", "arial.ttf"]),
-            system(&["seguisym.ttf"]),
-            system(&["seguiemj.ttf"]),
-        ]
-        .map(Choices::files),
-    );
-
-    Candidates {
+    let mut found = Candidates {
         mono,
         ui: ui_paths,
         math: vec![FontFile {
@@ -50,9 +23,27 @@ pub(super) fn defaults(language: Option<&str>) -> Candidates {
         }],
         mono_rest: Vec::new(),
         ui_rest: Vec::new(),
-        emoji: fallbacks.len() - 1,
-        fallbacks,
-    }
+        fallbacks: vec![
+            system(&["msyh.ttc", "simsun.ttc"]),
+            // Arabic and Hebrew still use Segoe UI when the interface font is replaced.
+            system(&["segoeui.ttf", "arial.ttf"]),
+            system(&["seguisym.ttf"]),
+            system(&["seguiemj.ttf"]),
+        ]
+        .into_iter()
+        .map(Choices::files)
+        .collect(),
+        emoji: 3,
+    };
+    // Microsoft YaHei, above, draws simplified forms and what these lack.
+    found.prefer(system(match han {
+        Han::Simplified => &[],
+        Han::Traditional | Han::HongKong => &["msjh.ttc", "mingliu.ttc"],
+        // The medium weight: the regular one of Yu Gothic is too thin at interface sizes.
+        Han::Japanese => &["YuGothM.ttc", "meiryo.ttc", "msgothic.ttc"],
+        Han::Korean => &["malgun.ttf"],
+    }));
+    found
 }
 
 /// The fonts of each generic family, by priority.

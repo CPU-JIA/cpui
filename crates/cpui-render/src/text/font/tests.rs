@@ -50,18 +50,35 @@ fn fonts_with(
 /// The stack of [`fonts_with`].
 const STACK: FontKind = FontKind::Custom(0);
 
-#[cfg(windows)]
+#[cfg(target_os = "macos")]
 #[test]
-fn japanese_han_uses_an_installed_japanese_font_on_windows() {
-    let system = crate::text::font_path::windows_fonts();
-    let japanese = ["YuGothR.ttc", "meiryo.ttc", "msgothic.ttc"];
-    if !japanese.iter().any(|name| system.join(name).is_file()) {
-        return;
-    }
+fn kana_comes_from_a_japanese_font_whatever_the_language() {
+    let set = FontSet {
+        cjk_language: Some("zh-CN".into()),
+        ..FontSet::default()
+    };
+    let mut fonts = Fonts::load(&set).unwrap();
+    let (slot, _) = fonts.resolve(FontKind::Ui, false, 'あ');
+    let Slot::Ready(loaded) = &fonts.slots[usize::from(slot)] else {
+        panic!("no face for kana");
+    };
+    let file = loaded.origin.as_ref().unwrap().0.path.to_string_lossy();
+    assert!(file.ends_with("W4.ttc"), "{file}");
+}
 
+/// With the app in Japanese, Han characters come from a Japanese font, and bold ones from its
+/// own heavier face.
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn japanese_han_and_its_bold_come_from_a_japanese_font() {
     let set = FontSet {
         cjk_language: Some("ja-JP".into()),
         ..FontSet::default()
+    };
+    let found = Candidates::for_platform(&[], &[], Some("ja"));
+    let installed = found.fallbacks[0].all().into_iter().find(|file| file.path.is_file());
+    let Some(japanese) = installed else {
+        return;
     };
     let mut fonts = Fonts::load(&set).unwrap();
     for kind in [FontKind::Ui, FontKind::Mono] {
@@ -70,12 +87,13 @@ fn japanese_han_uses_an_installed_japanese_font_on_windows() {
             let Slot::Ready(loaded) = &fonts.slots[usize::from(slot)] else {
                 panic!("the face for {c} is missing");
             };
-            let file = &loaded.origin.as_ref().unwrap().0.path;
-            assert_ne!(glyph, 0, "{kind:?} {c}");
-            assert!(
-                japanese.iter().any(|name| file.ends_with(name)),
-                "{kind:?} {c}: {file:?}"
-            );
+            assert_eq!(loaded.origin.as_ref().unwrap().0.path, japanese.path, "{c}");
+            assert_ne!(glyph, 0, "{c}");
+            // MS Gothic, the last resort on Windows, has no bold of its own.
+            if !japanese.path.ends_with("msgothic.ttc") {
+                let (bold, _, widened) = fonts.resolve_weighted(kind, 3, false, c);
+                assert!(bold != slot && widened == 0, "{c}: a heavier face");
+            }
         }
     }
 }
